@@ -1,0 +1,3 @@
+# MechPulse AI - Docker Compose (placeholder)
+# Services (backend, frontend, database) will be defined in a later task.
+services: {}

@@ -1,0 +1,67 @@
+# ---- Environment / secrets ----
+.env
+.env.*
+!.env.example
+
+# ---- Virtual environments ----
+.venv/
+venv/
+env/
+
+# ---- Python cache ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# ---- Trained model files ----
+backend/trained_models/*
+!backend/trained_models/.gitkeep
+*.pkl
+*.joblib
+*.h5
+*.keras
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.safetensors
+
+# ---- Data (keep folder structure only) ----
+backend/data/raw/*
+!backend/data/raw/.gitkeep
+backend/data/processed/*
+!backend/data/processed/.gitkeep
+
+# ---- Jupyter ----
+.ipynb_checkpoints/
+
+# ---- Node / frontend ----
+node_modules/
+frontend/dist/
+frontend/build/
+
+# ---- Temporary files ----
+*.tmp
+*.temp
+*.log
+*.bak
+*.swp
+tmp/
+temp/
+
+# ---- IDE / OS ----
+.vscode/
+.idea/
+*.code-workspace
+.DS_Store
+Thumbs.db
+desktop.ini
