@@ -34,6 +34,9 @@ backend/trained_models/*
 *.onnx
 *.ckpt
 *.safetensors
+*.pkl.gz
+*.npz
+*.zip
 
 # ---- Data (keep folder structure only) ----
 backend/data/raw/*
@@ -55,8 +58,16 @@ frontend/build/
 *.log
 *.bak
 *.swp
+*.orig
+*.rej
 tmp/
 temp/
+
+# ---- Private credentials ----
+*.pem
+*.key
+*credentials*.json
+*service-account*.json
 
 # ---- IDE / OS ----
 .vscode/

@@ -5,3 +5,13 @@ uvicorn[standard]==0.32.1
 pydantic==2.10.4
 pydantic-settings==2.7.0
 python-dotenv==1.0.1
+
+# AI4I dataset exploration and reproducible notebook execution
+numpy==1.26.4
+pandas==2.2.3
+matplotlib==3.9.4
+seaborn==0.13.2
+tabulate==0.9.0
+nbformat==5.10.4
+nbclient==0.10.2
+ipykernel==6.29.5
