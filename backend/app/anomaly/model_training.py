@@ -103,9 +103,9 @@ def _readings_frame(readings: list[SensorReading]) -> pd.DataFrame:
 
 
 def prepare_normal_training_frame(readings: list[SensorReading]) -> tuple[pd.DataFrame, int]:
+    frame = _readings_frame(readings)
     if any(reading.operating_condition != OperatingCondition.NORMAL for reading in readings):
         raise ValueError("Isolation Forest training accepts NORMAL simulator readings only.")
-    frame = _readings_frame(readings)
     duplicate_mask = frame.duplicated(subset=["machine_id", *ANOMALY_FEATURES], keep="first")
     duplicates_removed = int(duplicate_mask.sum())
     clean = frame.loc[~duplicate_mask].reset_index(drop=True)

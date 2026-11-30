@@ -90,6 +90,17 @@ def test_invalid_sensor_values_are_rejected(feature, value):
         extract_feature_frame(frame)
 
 
+def test_mixed_boolean_and_complex_values_are_rejected():
+    frame = pd.DataFrame([make_reading().model_dump(mode="json") for _ in range(2)])
+    frame["torque_nm"] = pd.Series([True, 40.0], dtype=object)
+    with pytest.raises(ValueError, match="boolean"):
+        extract_feature_frame(frame)
+
+    frame["torque_nm"] = pd.Series([1 + 2j, 40 + 0j], dtype=object)
+    with pytest.raises(ValueError, match="real numeric"):
+        extract_feature_frame(frame)
+
+
 def test_empty_and_unvalidated_inputs_are_rejected():
     with pytest.raises(ValueError, match="empty"):
         extract_feature_frame(pd.DataFrame(columns=ANOMALY_FEATURES))

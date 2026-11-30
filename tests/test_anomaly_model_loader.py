@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from app.anomaly import (
+    ANOMALY_FEATURES,
     AnomalyTrainingConfig,
     build_isolation_forest_pipeline,
     generate_condition_readings,
@@ -73,6 +74,19 @@ def test_unfitted_pipeline_is_rejected(saved_bundle):
     pipeline = build_isolation_forest_pipeline(config)
     reduced_metadata = metadata.model_copy(update={"machine_ids": ("MCH-001",)})
     with pytest.raises(ValueError, match="not fitted"):
+        validate_anomaly_model({"MCH-001": pipeline}, reduced_metadata)
+
+
+def test_model_with_wrong_feature_order_is_rejected(saved_bundle):
+    _, metadata, readings, _, _ = saved_bundle
+    config = AnomalyTrainingConfig(n_estimators=5, max_samples=2, n_jobs=1)
+    pipeline = build_isolation_forest_pipeline(config)
+    machine_readings = [reading for reading in readings if reading.machine_id == "MCH-001"][:5]
+    features = extract_feature_frame(machine_readings)
+    pipeline.fit(features.loc[:, list(reversed(ANOMALY_FEATURES))])
+    reduced_metadata = metadata.model_copy(update={"machine_ids": ("MCH-001",)})
+
+    with pytest.raises(ValueError, match="feature schema"):
         validate_anomaly_model({"MCH-001": pipeline}, reduced_metadata)
 
 

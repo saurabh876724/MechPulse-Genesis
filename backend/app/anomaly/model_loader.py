@@ -45,6 +45,8 @@ def validate_anomaly_model(
             raise ValueError(f"Isolation Forest for {machine_id} is not fitted.") from error
         if model.n_features_in_ != len(ANOMALY_FEATURES):
             raise ValueError(f"Model for {machine_id} has an invalid feature count.")
+        if tuple(model.feature_names_in_) != ANOMALY_FEATURES:
+            raise ValueError(f"Model for {machine_id} has an invalid anomaly feature schema.")
         expected = metadata.hyperparameters
         actual = model.get_params()
         for name in ("n_estimators", "max_samples", "contamination", "random_state", "n_jobs"):

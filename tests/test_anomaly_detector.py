@@ -4,8 +4,12 @@ import numpy as np
 import pytest
 
 from app.anomaly import (
+    AlertConfig,
+    AlertManager,
     AnomalyDetector,
+    AnomalyHistory,
     AnomalyTrainingConfig,
+    SentinelService,
     generate_condition_readings,
     train_anomaly_model,
     validate_anomaly_model,
@@ -57,6 +61,26 @@ def test_warning_or_critical_training_readings_are_rejected():
     )
     with pytest.raises(ValueError, match="NORMAL"):
         train_anomaly_model(warning, AnomalyTrainingConfig(n_estimators=5, max_samples=2))
+
+
+def test_unvalidated_training_rows_are_rejected():
+    with pytest.raises(TypeError, match="SensorReading"):
+        train_anomaly_model(
+            [{"operating_condition": "NORMAL"}],
+            AnomalyTrainingConfig(n_estimators=5, max_samples=2),
+        )
+
+
+def test_service_preserves_injected_empty_history_and_alert_manager(trained_detector):
+    detector, readings, _ = trained_detector
+    history = AnomalyHistory()
+    alerts = AlertManager(AlertConfig(cooldown_seconds=0))
+    service = SentinelService(detector, history=history, alert_manager=alerts)
+
+    assert service.history is history
+    assert service.alerts is alerts
+    service.process(readings[0])
+    assert len(history) == 1
 
 
 def test_normal_and_critical_scenarios_have_distinct_detection_behavior(trained_detector):

@@ -276,7 +276,7 @@ The complete project suite was executed with the existing environment:
 .venv/Scripts/python.exe -m pytest -q
 ```
 
-**Result: 147 passed, 14 warnings in 5.72 seconds.** The warnings are existing Matplotlib/Pyparsing deprecation warnings; there were no failures or skips once the production artifacts were present. The five new Sentinel modules contributed 37 behavioral tests.
+**Result: 151 passed, 14 warnings in 6.47 seconds.** The warnings are existing Matplotlib/Pyparsing deprecation warnings; there were no failures or skips once the production artifacts were present. The five new Sentinel modules contributed 41 behavioral tests.
 
 Coverage includes all requested behaviors:
 
@@ -284,11 +284,11 @@ Coverage includes all requested behaviors:
 |---|---|
 | Model training | Five NORMAL-only per-machine models and sample counts |
 | Model serialization | Joblib/JSON round-trip with exact score comparison |
-| Model loading | Valid load plus missing/corrupt/invalid/unfitted rejection |
+| Model loading | Valid load plus missing/corrupt/invalid/unfitted/wrong-feature-order rejection |
 | Normal reading detection | Independent NORMAL scenario flag-rate bound |
 | Abnormal reading detection | Independent CRITICAL scenario sensitivity bound |
 | Missing feature handling | Missing pressure column rejected |
-| Invalid sensor values | NaN, infinity, wrong domains, booleans, and text rejected |
+| Invalid sensor values | NaN, infinity, wrong domains, booleans, complex values, and text rejected |
 | Feature schema validation | Exact seven-feature order required |
 | Anomaly score validity | Direct `decision_function` equality and threshold agreement |
 | Machine-wise history | Isolation, latest, counts, filters, and clear |

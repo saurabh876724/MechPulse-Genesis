@@ -6,7 +6,6 @@ from collections.abc import Iterable
 
 import numpy as np
 import pandas as pd
-from pandas.api.types import is_bool_dtype
 
 from app.simulator.schemas import SensorReading
 
@@ -43,11 +42,13 @@ def _validate_frame(frame: pd.DataFrame) -> pd.DataFrame:
 
     features = frame.loc[:, list(ANOMALY_FEATURES)].copy()
     for name in ANOMALY_FEATURES:
-        if is_bool_dtype(features[name].dtype):
+        if features[name].map(lambda value: isinstance(value, (bool, np.bool_))).any():
             raise ValueError(f"Feature {name!r} must be numeric, not boolean.")
         numeric = pd.to_numeric(features[name], errors="coerce")
         if numeric.isna().any():
             raise ValueError(f"Feature {name!r} contains missing or non-numeric values.")
+        if np.iscomplexobj(numeric.to_numpy()):
+            raise ValueError(f"Feature {name!r} must contain real numeric values.")
         values = numeric.to_numpy(dtype=float)
         if not np.isfinite(values).all():
             raise ValueError(f"Feature {name!r} must contain finite numeric values.")

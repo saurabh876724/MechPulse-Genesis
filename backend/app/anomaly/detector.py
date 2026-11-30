@@ -94,8 +94,8 @@ class SentinelService:
         alert_config: AlertConfig | None = None,
     ) -> None:
         self.detector = detector
-        self.history = history or AnomalyHistory()
-        self.alerts = alert_manager or AlertManager(alert_config)
+        self.history = history if history is not None else AnomalyHistory()
+        self.alerts = alert_manager if alert_manager is not None else AlertManager(alert_config)
 
     def process(self, reading: SensorReading) -> SentinelOutcome:
         detection = self.detector.detect(reading)
