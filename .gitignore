@@ -43,6 +43,8 @@ backend/data/raw/*
 !backend/data/raw/.gitkeep
 backend/data/processed/*
 !backend/data/processed/.gitkeep
+backend/data/simulated/*
+!backend/data/simulated/.gitkeep
 
 # ---- Jupyter ----
 .ipynb_checkpoints/
