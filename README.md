@@ -14,18 +14,94 @@ Predict equipment failures before they happen, detect abnormal machine behaviour
 
 MechPulse AI ingests industrial sensor data (live or simulated), runs machine-learning models for failure prediction and anomaly detection, and exposes results through a REST API and a web dashboard. A Retrieval-Augmented Generation (RAG) module, powered by Google Gemini, lets users query maintenance manuals and reports in natural language.
 
-> Status: **Task 2 - AI4I dataset exploration and EDA.** The foundation, reproducible dataset download, executed notebook, ten figures, and EDA report are in place. No models, custom endpoints, simulator, frontend or RAG are implemented yet.
+## Operational Distinctions
 
-## Technology Stack
+These concepts are deliberately kept separate and must not be conflated:
+
+| Concept | Meaning in MechPulse | Produced by |
+|---|---|---|
+| **Predicted Failure** | A supervised model probability (`failure_probability` in [0, 1]) that a machine will fail, compared against a validated `decision_threshold` | Task 4 Random Forest / XGBoost pipelines |
+| **Anomaly** | Unusual sensor behaviour relative to a per-machine NORMAL baseline. The score is Isolation Forest `decision_function` output, **not** a probability | Task 6 MechPulse Sentinel |
+| **Simulated Condition** | The NORMAL / WARNING / CRITICAL operating mode requested from the virtual simulator. It shapes generated sensor values; it is not a diagnosis | Task 5 virtual simulator |
+| **Actual Failure** | The AI4I `Machine failure` label (and five failure-mode labels) in the historical dataset. It is the supervised target only and is never used to train Sentinel | AI4I 2020 dataset |
+
+An anomaly is not a confirmed mechanical fault, and a CRITICAL severity is a configurable escalation category, not a certified safety determination.
+
+## Current Development Status
+
+| Task | Scope | Status |
+|---|---|---|
+| 1 | Project foundation (FastAPI skeleton, config, repository layout) | Implemented |
+| 2 | AI4I dataset exploration, EDA report, 10 figures | Implemented |
+| 3 | Leakage-safe preprocessing and feature selection | Implemented |
+| 4 | Random Forest / XGBoost failure prediction engine | Implemented |
+| 5 | Virtual industrial machine simulator | Implemented |
+| 6 | MechPulse Sentinel Isolation Forest anomaly detection | Implemented |
+| 6.1 | ML inference and artifact hardening | Implemented |
+| 6.2 | Sentinel calibration and metadata validation | Implemented |
+| 6.3 | Documentation and README synchronization | This document |
+| 7 | REST API and persistence (FastAPI endpoints, database) | **Planned** |
+| 8 | Frontend, RAG assistant, and deployment | **Planned** |
+
+No API endpoints, database persistence, React frontend, RAG pipeline, or Docker services are implemented yet. `backend/app/main.py` exposes only the FastAPI application object, and `docker-compose.yml` defines no services.
+
+## Architecture
+
+```text
+AI4I 2020 CSV (backend/data/raw/ai4i2020.csv, git-ignored)
+        |
+        v
+Task 3 preprocessing: validation, feature selection, stratified split,
+training-only ColumnTransformer (app/ml/preprocessing.py)
+        |
+        v
+Task 4 failure prediction: Random Forest / XGBoost pipelines
+(app/ml/model_training.py, model_evaluation.py)
+        |
+        v
+Task 6.1/6.2 hardened inference: metadata bundle loader, trusted directory,
+SHA-256 verification, 6-feature contract, threshold propagation
+(app/ml/model_loader.py, inference_schemas.py, prediction.py)
+        |
+        v
+Predicted Failure (failure_probability + decision_threshold + model_version)
+
+Task 5 virtual simulator (app/simulator/)
+5 virtual machines x 7 sensor channels, tagged data_source="SIMULATED"
+        |
+        v
+Task 6 Sentinel (app/anomaly/)
+7-channel extraction -> per-machine Isolation Forest -> anomaly score,
+severity, history, alerts
+        |
+        v
+Anomaly (decision_function score, not a probability)
+```
+
+The two pipelines are intentionally separate: Sentinel consumes seven channels (including pressure and vibration), while failure prediction consumes exactly the six AI4I features. Sentinel never uses AI4I failure labels.
+
+## Implemented Features
+
+- **Failure prediction** (Task 4): Random Forest and XGBoost pipelines with a shared preprocessor; inner-validation tuning; recall-preferring threshold selection; outer-test evaluation performed once.
+- **Hardened inference** (Task 6.1): model-plus-metadata bundle loading, exact six-feature Pydantic contract (`extra="forbid"`), explicit positive-class mapping, metadata threshold propagation, simulator provenance passthrough.
+- **Virtual simulator** (Task 5): five seeded machines (Motor, Pump, Compressor, Fan, Conveyor), seven sensor channels, NORMAL / WARNING / CRITICAL conditions, CSV/JSON export.
+- **Anomaly detection** (Task 6): per-machine Isolation Forest, robust median/MAD z-score explanations, severity rules, thread-safe history, cooldown-aware alerts.
+- **Sentinel hardening** (Task 6.2): per-machine empirical calibration manifest, monotone severity thresholds, metadata invariants, artifact SHA-256 verification, typed errors.
+
+## Technology Stack (verified versions)
+
+Versions below were verified inside the existing `.venv` (Python 3.10.0).
 
 | Layer | Technology |
 |---|---|
 | Language | Python 3.10 |
-| Backend API | FastAPI, Uvicorn |
-| Configuration | pydantic-settings, python-dotenv |
-| Data exploration | pandas, NumPy, Matplotlib, Seaborn, Jupyter |
-| Machine Learning | scikit-learn / PyTorch *(planned)* |
-| Anomaly Detection | Statistical + ML methods *(planned)* |
+| Backend API | FastAPI 0.115.6, Uvicorn 0.32.1 |
+| Configuration | pydantic 2.10.4, pydantic-settings 2.7.0, python-dotenv 1.0.1 |
+| Data exploration | pandas 2.2.3, NumPy 1.26.4, Matplotlib 3.9.4, Seaborn 0.13.2, Jupyter |
+| Machine Learning | scikit-learn 1.7.2, XGBoost (CPU) 2.1.4 |
+| Anomaly Detection | Isolation Forest (scikit-learn, per-machine, unsupervised) |
+| Serialization | joblib 1.6.0 |
+| Testing | pytest 8.3.4 |
 | LLM / RAG | Google Gemini + vector store *(planned)* |
 | Database | SQLite (dev) -> PostgreSQL *(planned)* |
 | Frontend | React *(planned)* |
@@ -33,82 +109,218 @@ MechPulse AI ingests industrial sensor data (live or simulated), runs machine-le
 
 ## Folder Structure
 
-```
+```text
 MechPulse/
 ├── backend/
 │   ├── app/
-│   │   ├── api/routes/      # API route modules
-│   │   ├── core/            # config, settings, security
-│   │   ├── database/        # DB models & sessions
-│   │   ├── ml/              # predictive-maintenance models
-│   │   ├── simulator/       # sensor data simulator
-│   │   ├── anomaly/         # anomaly detection
-│   │   ├── rag/             # Gemini RAG pipeline
-│   │   ├── services/        # business logic
-│   │   └── main.py          # FastAPI entry point
+│   │   ├── api/routes/          # empty package (Task 7)
+│   │   ├── core/               # empty package (Task 7)
+│   │   ├── database/           # empty package (Task 7)
+│   │   ├── ml/                 # preprocessing, training, evaluation, hardened inference
+│   │   ├── simulator/          # Task 5 virtual machines and sensors
+│   │   ├── anomaly/            # Task 6 Sentinel detection, severity, history, alerts
+│   │   ├── rag/                # empty package (Task 8)
+│   │   ├── services/           # empty package (Task 7)
+│   │   └── main.py             # FastAPI application object
 │   ├── data/
-│   │   ├── raw/             # raw datasets (git-ignored)
-│   │   └── processed/       # processed datasets (git-ignored)
-│   ├── scripts/             # reproducible dataset utilities
-│   ├── trained_models/      # saved models (git-ignored)
+│   │   ├── raw/                # AI4I CSV (git-ignored)
+│   │   ├── processed/          # preprocessing artifacts (git-ignored)
+│   │   └── simulated/          # simulator exports (git-ignored)
+│   ├── scripts/                # dataset, training, simulator, manifest utilities
+│   ├── trained_models/         # joblib models + metadata (git-ignored)
 │   └── requirements.txt
-├── frontend/                # React app (later)
-├── documents/               # manuals / docs for RAG
-├── notebooks/               # Jupyter experiments
-├── reports/                 # EDA report and generated figures
-├── tests/                   # test suite
-├── docker/                  # Dockerfiles
+├── frontend/                   # empty (later)
+├── documents/                  # manuals / docs for RAG (empty)
+├── notebooks/                  # EDA and model-training notebooks
+├── reports/                    # five reports + figures/
+├── tests/                      # pytest suite
+├── docker/                     # empty
 ├── .env.example
 ├── .gitignore
 ├── README.md
-└── docker-compose.yml
+├── docker-compose.yml          # placeholder, no services
+└── .venv/                      # existing virtual environment (git-ignored)
 ```
 
-## Initial Setup (Windows 11, PowerShell)
+## Installation & Environment Setup (Windows 11)
+
+Use the existing project `.venv`; do not create a second environment.
 
 ```powershell
 cd C:\Users\Saurabh\OneDrive\Desktop\MechPulse
 
-# 1. Create the virtual environment (Python 3.10)
+# Only if the environment does not exist yet (Python 3.10)
 py -3.10 -m venv .venv
 
-# 2. Activate it
+# Activate
 .\.venv\Scripts\Activate.ps1
 #    If blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
-# 3. Install backend dependencies
+# Install backend dependencies
 python -m pip install --upgrade pip
 pip install -r backend\requirements.txt
 
-# 4. Create your local environment file
+# Create your local environment file (see Configuration below)
 Copy-Item .env.example .env
-#    then edit .env with real values
 
-# 5. Sanity check
+# Sanity check
 cd backend
 python -c "from app.main import app; print(app.title)"
 ```
 
 In VS Code: `Ctrl+Shift+P` -> **Python: Select Interpreter** -> `.venv\Scripts\python.exe`.
 
-## Task 2: AI4I Dataset Exploration
+## AI4I 2020 Dataset
 
-Use the existing project `.venv`; do not create a second environment.
+- **Dataset:** AI4I 2020 Predictive Maintenance Dataset
+- **Source:** [UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/601/ai4i+2020+predictive+maintenance+dataset)
+- **DOI:** [10.24432/C5HS5C](https://doi.org/10.24432/C5HS5C)
+- **License:** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- **Raw file:** `backend/data/raw/ai4i2020.csv` (intentionally excluded from Git)
+- **SHA-256 (verified):** `dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e`
+- **Rows / columns:** 10,000 / 14; 339 failure records (3.39% prevalence)
+
+> **Synthetic-data disclosure:** The AI4I 2020 dataset is itself synthetic. It was generated for predictive-maintenance benchmarking, not collected from commissioned industrial equipment. Every result in this repository is experimental evidence on synthetic data and is not a claim of real-world industrial accuracy.
 
 ```powershell
 # Download the official CSV unchanged (an existing file is preserved)
 .\.venv\Scripts\python.exe backend\scripts\download_ai4i2020.py
-
-# Open notebooks\01_ai4i_dataset_exploration.ipynb, select the .venv kernel,
-# and run all cells to regenerate the report and ten figures.
 ```
 
-- **Dataset:** AI4I 2020 Predictive Maintenance Dataset, UCI Machine Learning Repository
-- **DOI:** 10.24432/C5HS5C
-- **License:** CC BY 4.0
-- **Raw file:** `backend/data/raw/ai4i2020.csv` (intentionally excluded from Git)
-- **Notebook:** `notebooks/01_ai4i_dataset_exploration.ipynb`
-- **Report:** `reports/AI4I_2020_EDA_Report.md`
-- **Figures:** `reports/figures/`
+## Model Training & Evaluation
 
-The notebook computes every reported statistic from the CSV, preserves all original records, and documents identifier handling, target leakage, class imbalance, label consistency, synthetic-data limitations, and the absence of verified chronology.
+```powershell
+# Task 3: preprocessing artifacts
+.\.venv\Scripts\python.exe backend\scripts\prepare_dataset.py
+
+# Task 4: train, validate, evaluate, and serialize RF/XGBoost
+.\.venv\Scripts\python.exe backend\scripts\train_models.py
+```
+
+**Historical results** (recorded in `reports/ML_Model_Comparison_Report.md` and re-verified against `backend/trained_models/model_metadata.json`):
+
+| Model | Decision threshold | Test ROC-AUC | Test PR-AUC | Test recall | Test F1 |
+|---|---:|---:|---:|---:|---:|
+| Random Forest | 0.095 | 0.964073 | 0.772695 | 0.882353 | 0.555556 |
+| XGBoost (selected) | 0.28988516330718994 | 0.972971 | 0.814430 | 0.882353 | 0.547945 |
+
+XGBoost was selected by inner-validation PR-AUC. Both models detect 60 of 68 test failures. The outer test set was never used for tuning or selection. Trained model binaries and `model_metadata.json` are git-ignored; the figures below are regenerated by `train_models.py`.
+
+Reports: `reports/ML_Preprocessing_Report.md`, `reports/ML_Model_Comparison_Report.md`.
+
+## Failure Prediction Usage
+
+The inference contract accepts exactly the six AI4I features and rejects any extra field (for example pressure or vibration):
+
+```python
+from app.ml.model_loader import load_model_bundle
+from app.ml.prediction import predict_failure_from_bundle
+
+bundle = load_model_bundle("xgboost")  # trusted directory + SHA-256 verified
+result = predict_failure_from_bundle(
+    bundle,
+    {
+        "Type": "M",
+        "Air temperature [K]": 298.0,
+        "Process temperature [K]": 308.0,
+        "Rotational speed [rpm]": 1500.0,
+        "Torque [Nm]": 40.0,
+        "Tool wear [min]": 10.0,
+    },
+    provenance={
+        "machine_id": "MCH-001",
+        "data_source": "SIMULATED",
+        "is_synthetic": True,
+        "recorded_at_utc": "2026-11-30T00:00:10Z",
+    },
+)
+# Columns: failure_probability, prediction, decision_threshold, model_version,
+#          machine_id, data_source, is_synthetic, recorded_at_utc
+```
+
+The decision threshold and model version always come from verified metadata, never a hard-coded 0.5. Provenance fields are passed through to the output and never enter the six-feature vector.
+
+## Virtual Machine Simulator
+
+Five virtual machines with seven sensor channels each (`air_temperature_k`, `process_temperature_k`, `rotational_speed_rpm`, `torque_nm`, `tool_wear_min`, `pressure_bar`, `vibration_mm_s`). Every reading is tagged `data_source="SIMULATED"` and `is_synthetic=true`.
+
+| Machine ID | Equipment |
+|---|---|
+| MCH-001 | Industrial Motor |
+| MCH-002 | Industrial Pump |
+| MCH-003 | Industrial Compressor |
+| MCH-004 | Industrial Fan |
+| MCH-005 | Industrial Conveyor |
+
+```powershell
+# Finite simulation with CSV/JSON export
+.\.venv\Scripts\python.exe backend\scripts\run_simulator.py --cycles 20 --seed 42 --format both
+
+# Mixed NORMAL/WARNING/CRITICAL conditions
+.\.venv\Scripts\python.exe backend\scripts\run_simulator.py --cycles 20 --mixed --format csv
+```
+
+Report: `reports/Virtual_Simulator_Report.md`.
+
+## Sentinel Anomaly Detection
+
+```powershell
+# Train per-machine Isolation Forests, calibrate, and save artifacts
+.\.venv\Scripts\python.exe backend\scripts\train_anomaly_detector.py
+
+# Register manifest fields (thresholds, SHA-256) without retraining
+.\.venv\Scripts\python.exe backend\scripts\register_anomaly_manifest_fields.py
+```
+
+Sentinel is trained only on NORMAL simulator readings. Per-machine calibration records `decision_function` quantiles (min/p01/p50/p99/max) and NORMAL flag rates on independent NORMAL runs, with a maximum allowed flag rate of 0.05.
+
+> **Calibration disclaimer:** Severity thresholds are statistical deviations from simulated NORMAL baselines, not certified industrial safety limits. The anomaly score is not a failure probability.
+
+Observed scenario sensitivity with the production artifacts (20 cycles, seed 900): NORMAL 2% flagged, WARNING 90%, CRITICAL 100%. Per-machine NORMAL calibration flag rates are 1-2% (100 samples each). Report: `reports/Anomaly_Detection_Report.md`.
+
+## Testing
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -v
+```
+
+**Latest verified result:** `207 passed, 14 warnings`. The 14 warnings are third-party deprecations emitted inside `.venv` by Matplotlib's use of pyparsing; no warning originates in MechPulse code. There are no failures or skips when the local model artifacts are present.
+
+## Configuration
+
+`.env.example` (copy to `.env`; never commit `.env`):
+
+| Variable | Purpose | Consumed by code |
+|---|---|---|
+| `GEMINI_API_KEY` | Google Gemini API key for the RAG assistant | Not yet (Task 8) |
+| `DATABASE_URL` | Database connection string (`sqlite:///./mechpulse.db`) | Not yet (Task 7) |
+| `APP_ENV` | `development` / `staging` / `production` | Not yet (Task 7) |
+| `SECRET_KEY` | Token-signing secret | Not yet (Task 7) |
+
+No secret values belong in this repository.
+
+## Limitations & Security Notes
+
+- **Synthetic data only:** The AI4I dataset and the simulator are synthetic. No real-world industrial validation has been performed.
+- **`joblib` trust model:** Loading a joblib artifact executes pickle code. Only load artifacts you trust. MechPulse restricts loads to a trusted model directory and verifies metadata before deserialization, but `joblib.load` itself is not sandboxed.
+- **SHA-256 scope:** The recorded checksums detect corruption or accidental mismatch between an artifact and its metadata. They are **not** a defense against an attacker who can modify both the artifact and the metadata.
+- **Not certified:** Failure probabilities, anomaly scores, severities, and alerts are decision-support outputs, not certified safety assessments or maintenance authorizations.
+- **Local artifacts:** Model binaries, raw data, and simulator output are git-ignored and must be regenerated with the scripts above.
+- **Access control:** No authentication or authorization exists yet; API and database security arrive with Task 7.
+
+## Reports & Figures
+
+| Report | Figures |
+|---|---|
+| [AI4I_2020_EDA_Report.md](reports/AI4I_2020_EDA_Report.md) | [01](reports/figures/01_machine_failure_distribution.png) [02](reports/figures/02_feature_distributions.png) [03](reports/figures/03_temperature_distribution.png) [04](reports/figures/04_rotational_speed_distribution.png) [05](reports/figures/05_torque_distribution.png) [06](reports/figures/06_tool_wear_distribution.png) [07](reports/figures/07_failure_mode_distribution.png) [08](reports/figures/08_correlation_heatmap.png) [09](reports/figures/09_numerical_feature_boxplots.png) [10](reports/figures/10_machine_type_distribution.png) |
+| [ML_Preprocessing_Report.md](reports/ML_Preprocessing_Report.md) | - |
+| [ML_Model_Comparison_Report.md](reports/ML_Model_Comparison_Report.md) | [11](reports/figures/11_random_forest_confusion_matrix.png) [12](reports/figures/12_xgboost_confusion_matrix.png) [13](reports/figures/13_model_metric_comparison.png) [14](reports/figures/14_precision_recall_curves.png) [15](reports/figures/15_roc_curves.png) [16](reports/figures/16_feature_importance_comparison.png) |
+| [Virtual_Simulator_Report.md](reports/Virtual_Simulator_Report.md) | - |
+| [Anomaly_Detection_Report.md](reports/Anomaly_Detection_Report.md) | - |
+
+Notebooks: [01_ai4i_dataset_exploration.ipynb](notebooks/01_ai4i_dataset_exploration.ipynb), [02_model_training_evaluation.ipynb](notebooks/02_model_training_evaluation.ipynb).
+
+## Roadmap
+
+- **Task 7 (planned):** FastAPI inference and simulator endpoints, database persistence, services layer.
+- **Task 8 (planned):** React dashboard, Gemini RAG assistant over maintenance documents, Docker deployment.
