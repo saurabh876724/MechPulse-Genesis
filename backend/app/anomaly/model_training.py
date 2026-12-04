@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from dataclasses import dataclass
@@ -27,7 +28,9 @@ from .schemas import (
     AnomalyTrainingConfig,
     FeatureBaseline,
     IsolationForestParameters,
+    MachineCalibration,
     SeverityConfig,
+    SeverityThresholds,
 )
 
 
@@ -218,10 +221,54 @@ def evaluate_configurations(
     return evaluations
 
 
+def compute_machine_calibration(
+    models: dict[str, Pipeline],
+    normal_readings: list[SensorReading],
+    max_normal_flag_rate: float,
+) -> dict[str, MachineCalibration]:
+    frame = _readings_frame(normal_readings)
+    calibration: dict[str, MachineCalibration] = {}
+    for machine_id, group in frame.groupby("machine_id", sort=True):
+        if machine_id not in models:
+            raise ValueError(f"No anomaly model is available for machine {machine_id}.")
+        features = group.loc[:, list(ANOMALY_FEATURES)]
+        scores = np.asarray(models[machine_id].decision_function(features), dtype=float)
+        flags = int(np.sum(models[machine_id].predict(features) == -1))
+        flag_rate = flags / len(scores)
+        if flag_rate > max_normal_flag_rate:
+            raise ValueError(
+                f"Machine {machine_id} NORMAL flag rate {flag_rate:.4f} exceeds "
+                f"the maximum {max_normal_flag_rate:.4f}."
+            )
+        score_min, score_p01, score_p50, score_p99, score_max = np.quantile(
+            scores,
+            [0.0, 0.01, 0.5, 0.99, 1.0],
+        )
+        calibration[str(machine_id)] = MachineCalibration(
+            sample_count=len(scores),
+            anomaly_flag_count=flags,
+            anomaly_flag_rate=flag_rate,
+            score_min=float(score_min),
+            score_p01=float(score_p01),
+            score_p50=float(score_p50),
+            score_p99=float(score_p99),
+            score_max=float(score_max),
+        )
+    if set(calibration) != set(models):
+        raise ValueError("Calibration data must cover every modeled machine.")
+    return calibration
+
+
 def select_configuration(
     evaluations: list[ConfigurationEvaluation],
+    max_normal_flag_rate: float = 0.05,
 ) -> tuple[AnomalyTrainingConfig, str]:
-    eligible = [evaluation for evaluation in evaluations if evaluation.normal_flag_rate <= 0.05]
+    eligible = [
+        evaluation
+        for evaluation in evaluations
+        if evaluation.normal_flag_rate <= max_normal_flag_rate
+        and max(evaluation.normal_flag_rate_by_machine.values()) <= max_normal_flag_rate
+    ]
     candidates = eligible or evaluations
     selected = max(
         candidates,
@@ -236,7 +283,8 @@ def select_configuration(
     )
     rationale = (
         "Selected from normal-only synthetic training and independent simulator scenarios. "
-        f"Eligible configurations required an aggregate normal flag rate <= 0.05; "
+        f"Eligible configurations required an aggregate and per-machine normal flag rate "
+        f"<= {max_normal_flag_rate:.2f}; "
         f"selected normal={selected.normal_flag_rate:.4f}, "
         f"warning-scenario={selected.warning_flag_rate:.4f}, "
         f"critical-scenario={selected.critical_flag_rate:.4f}. "
@@ -253,14 +301,31 @@ def train_anomaly_model(
     severity_config: SeverityConfig | None = None,
     configuration_evaluation: list[ConfigurationEvaluation] | None = None,
     selection_rationale: str = "Configuration supplied explicitly for normal-only synthetic training.",
+    calibration_readings: list[SensorReading] | None = None,
+    calibration_data_source: str = "NORMAL_TRAINING",
+    max_normal_flag_rate: float = 0.05,
 ) -> tuple[dict[str, Pipeline], AnomalyModelMetadata]:
     training_frame, duplicates_removed = prepare_normal_training_frame(readings)
     models = fit_machine_models(training_frame, config)
     baseline_statistics = compute_baseline_statistics(training_frame)
+    if calibration_readings is None:
+        calibration_readings = readings
+        calibration_data_source = "NORMAL_TRAINING"
+    elif any(
+        reading.operating_condition != OperatingCondition.NORMAL
+        for reading in calibration_readings
+    ):
+        raise ValueError("Isolation Forest calibration accepts NORMAL simulator readings only.")
+    machine_calibration = compute_machine_calibration(
+        models,
+        calibration_readings,
+        max_normal_flag_rate,
+    )
     samples_per_machine = {
         str(machine_id): int(count)
         for machine_id, count in training_frame.groupby("machine_id").size().items()
     }
+    resolved_severity = severity_config or SeverityConfig()
     metadata = AnomalyModelMetadata(
         model_version=config.model_version,
         training_timestamp=datetime.now(timezone.utc),
@@ -284,8 +349,20 @@ def train_anomaly_model(
             "deduplication": "Exact duplicate seven-channel rows removed within each machine.",
         },
         contamination=config.contamination,
-        severity_configuration=severity_config or SeverityConfig(),
+        severity_configuration=resolved_severity,
+        severity_thresholds_by_machine={
+            machine_id: SeverityThresholds.from_config(resolved_severity)
+            for machine_id in sorted(samples_per_machine)
+        },
+        is_normal_only_training=True,
         baseline_statistics=baseline_statistics,
+        calibration_data_source=calibration_data_source,
+        calibration_method=(
+            "Per-machine decision_function quantiles (min/p01/p50/p99/max) and binary "
+            "Isolation Forest flag counts on NORMAL-only calibration readings."
+        ),
+        max_normal_flag_rate=max_normal_flag_rate,
+        machine_calibration=machine_calibration,
         library_versions={
             "scikit-learn": sklearn.__version__,
             "numpy": np.__version__,
@@ -308,6 +385,8 @@ def save_anomaly_model(
     model_path = directory / "isolation_forest_model.joblib"
     metadata_path = directory / "anomaly_model_metadata.json"
     joblib.dump(models, model_path)
+    digest = hashlib.sha256(model_path.read_bytes()).hexdigest()
+    metadata = metadata.model_copy(update={"artifact_sha256": digest})
     metadata_path.write_text(
         json.dumps(metadata.model_dump(mode="json"), indent=2, allow_nan=False),
         encoding="utf-8",

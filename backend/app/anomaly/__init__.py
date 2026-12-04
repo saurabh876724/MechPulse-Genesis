@@ -9,12 +9,27 @@ from .feature_extractor import (
     reading_features,
     validate_feature_schema,
 )
+from .exceptions import (
+    SentinelArtifactCorruptedError,
+    SentinelArtifactError,
+    SentinelArtifactIntegrityError,
+    SentinelArtifactNotFoundError,
+    SentinelFeatureSchemaError,
+    SentinelMetadataMismatchError,
+    UnknownMachineError,
+)
 from .history import AnomalyHistory
-from .model_loader import AnomalyModelBundle, load_anomaly_model, validate_anomaly_model
+from .model_loader import (
+    AnomalyModelBundle,
+    compute_anomaly_artifact_sha256,
+    load_anomaly_model,
+    validate_anomaly_model,
+)
 from .model_training import (
     ConfigurationEvaluation,
     build_isolation_forest_pipeline,
     compute_baseline_statistics,
+    compute_machine_calibration,
     evaluate_configurations,
     fit_machine_models,
     generate_condition_readings,
@@ -31,9 +46,11 @@ from .schemas import (
     AnomalySeverity,
     AnomalyTrainingConfig,
     DetectionStatus,
+    MachineCalibration,
     SentinelAlert,
     SentinelOutcome,
     SeverityConfig,
+    SeverityThresholds,
 )
 from .severity import classify_severity
 
@@ -51,13 +68,24 @@ __all__ = [
     "AnomalyTrainingConfig",
     "ConfigurationEvaluation",
     "DetectionStatus",
+    "MachineCalibration",
     "SentinelAlert",
+    "SentinelArtifactCorruptedError",
+    "SentinelArtifactError",
+    "SentinelArtifactIntegrityError",
+    "SentinelArtifactNotFoundError",
+    "SentinelFeatureSchemaError",
+    "SentinelMetadataMismatchError",
     "SentinelOutcome",
     "SentinelService",
     "SeverityConfig",
+    "SeverityThresholds",
+    "UnknownMachineError",
     "build_isolation_forest_pipeline",
     "classify_severity",
+    "compute_anomaly_artifact_sha256",
     "compute_baseline_statistics",
+    "compute_machine_calibration",
     "evaluate_configurations",
     "extract_feature_frame",
     "extract_feature_matrix",

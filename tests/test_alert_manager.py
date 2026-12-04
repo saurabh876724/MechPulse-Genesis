@@ -110,3 +110,13 @@ def test_zero_cooldown_allows_each_anomaly_alert():
 def test_invalid_cooldown_is_rejected():
     with pytest.raises(ValueError):
         AlertConfig(cooldown_seconds=-1)
+
+
+def test_cooldown_boundary_is_exclusive_before_and_inclusive_at_limit():
+    manager = AlertManager(AlertConfig(cooldown_seconds=60))
+    start = datetime(2026, 11, 30, tzinfo=timezone.utc)
+
+    assert manager.record_detection(make_result(start)) is not None
+    assert manager.record_detection(make_result(start + timedelta(seconds=59, milliseconds=999))) is None
+    assert manager.record_detection(make_result(start + timedelta(seconds=60))) is not None
+    assert len(manager) == 2

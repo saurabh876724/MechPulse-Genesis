@@ -72,13 +72,54 @@ def _utc_datetime(value):
     return value.astimezone(timezone.utc)
 
 
+class SeverityThresholds(BaseModel):
+    """Per-machine monotone severity thresholds.
+
+    A machine's score at or below ``critical_score`` (or a robust z-score at or
+    above ``critical_z``) escalates a detected anomaly to CRITICAL; scores at or
+    below ``warning_score`` are WARNING. These are statistical deviations from
+    simulated NORMAL baselines, not certified industrial safety limits.
+    """
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    warning_score: StrictFloat = Field(le=0)
+    critical_score: StrictFloat = Field(le=0)
+    critical_z: StrictFloat = Field(gt=0)
+
+    @model_validator(mode="after")
+    def validate_monotone_ordering(self):
+        if not self.critical_score < self.warning_score <= 0:
+            raise ValueError(
+                "Severity thresholds must satisfy critical_score < warning_score <= 0."
+            )
+        return self
+
+    @classmethod
+    def from_config(cls, config: "SeverityConfig") -> "SeverityThresholds":
+        return cls(
+            warning_score=config.warning_score,
+            critical_score=config.critical_score,
+            critical_z=config.critical_z,
+        )
+
+
 class SeverityConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
+    warning_score: StrictFloat = Field(default=-0.04, le=0)
     critical_score: StrictFloat = Field(default=-0.15, le=0)
     critical_z: StrictFloat = Field(default=5.0, gt=0)
     affected_z_threshold: StrictFloat = Field(default=3.0, gt=0)
     max_affected_parameters: StrictInt = Field(default=3, ge=1, le=len(ANOMALY_FEATURES))
+
+    @model_validator(mode="after")
+    def validate_monotone_ordering(self):
+        if not self.critical_score < self.warning_score <= 0:
+            raise ValueError(
+                "Severity thresholds must satisfy critical_score < warning_score <= 0."
+            )
+        return self
 
 
 class AlertConfig(BaseModel):
@@ -138,6 +179,41 @@ class IsolationForestParameters(BaseModel):
     random_state: StrictInt = Field(ge=0)
     n_jobs: StrictInt
 
+    @field_validator("n_jobs")
+    @classmethod
+    def validate_n_jobs(cls, value: int) -> int:
+        if value == 0 or value < -1:
+            raise ValueError("n_jobs must be -1 or a positive integer.")
+        return value
+
+
+class MachineCalibration(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    sample_count: StrictInt = Field(ge=2)
+    anomaly_flag_count: StrictInt = Field(ge=0)
+    anomaly_flag_rate: StrictFloat = Field(ge=0, le=1)
+    score_min: StrictFloat
+    score_p01: StrictFloat
+    score_p50: StrictFloat
+    score_p99: StrictFloat
+    score_max: StrictFloat
+    decision_threshold: StrictFloat = 0.0
+
+    @model_validator(mode="after")
+    def validate_calibration_statistics(self):
+        if self.anomaly_flag_count > self.sample_count:
+            raise ValueError("Calibration anomaly count cannot exceed the sample count.")
+        expected_rate = self.anomaly_flag_count / self.sample_count
+        if abs(self.anomaly_flag_rate - expected_rate) > 1e-12:
+            raise ValueError("Calibration anomaly flag rate must match its count and sample size.")
+        ordered_scores = (self.score_min, self.score_p01, self.score_p50, self.score_p99, self.score_max)
+        if ordered_scores != tuple(sorted(ordered_scores)):
+            raise ValueError("Calibration score statistics must be in ascending order.")
+        if self.decision_threshold != 0.0:
+            raise ValueError("Calibration decision threshold must remain at the zero boundary.")
+        return self
+
 
 class AnomalyModelMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
@@ -160,7 +236,15 @@ class AnomalyModelMetadata(BaseModel):
     score_convention: Literal["decision_function"] = "decision_function"
     decision_threshold: StrictFloat = 0.0
     severity_configuration: SeverityConfig
+    severity_thresholds_by_machine: dict[StrictStr, SeverityThresholds]
+    threshold_basis: StrictStr = Field(default="STATISTICAL_DEVIATION_FROM_SIMULATED_NORMAL")
+    is_normal_only_training: StrictBool = True
     baseline_statistics: dict[StrictStr, dict[StrictStr, FeatureBaseline]]
+    calibration_data_source: Literal["INDEPENDENT_NORMAL_EVALUATION", "NORMAL_TRAINING"]
+    calibration_method: StrictStr = Field(min_length=1)
+    max_normal_flag_rate: StrictFloat = Field(gt=0, le=1)
+    machine_calibration: dict[StrictStr, MachineCalibration]
+    artifact_sha256: StrictStr | None = None
     library_versions: dict[StrictStr, StrictStr]
     configuration_evaluation: list[dict[str, object]] = Field(default_factory=list)
     selection_rationale: StrictStr = Field(min_length=1)
@@ -169,6 +253,21 @@ class AnomalyModelMetadata(BaseModel):
     @classmethod
     def reject_blank_text(cls, value: str) -> str:
         return _clean_text(value)
+
+    @field_validator("calibration_method")
+    @classmethod
+    def reject_blank_calibration_method(cls, value: str) -> str:
+        return _clean_text(value)
+
+    @field_validator("artifact_sha256")
+    @classmethod
+    def validate_artifact_sha256(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().lower()
+        if len(cleaned) != 64 or any(character not in "0123456789abcdef" for character in cleaned):
+            raise ValueError("artifact_sha256 must be a 64-character hexadecimal SHA-256 digest.")
+        return cleaned
 
     @field_validator("training_timestamp", mode="before")
     @classmethod
@@ -182,13 +281,48 @@ class AnomalyModelMetadata(BaseModel):
         if self.excluded_feature_names != EXCLUDED_ANOMALY_FEATURES:
             raise ValueError("excluded_feature_names must match the documented metadata exclusions.")
         machine_ids = set(self.machine_ids)
+        if len(machine_ids) != len(self.machine_ids):
+            raise ValueError("machine_ids must not contain duplicates.")
         if set(self.training_samples_per_machine) != machine_ids:
             raise ValueError("Training sample counts must cover exactly the modeled machines.")
         if set(self.baseline_statistics) != machine_ids:
             raise ValueError("Baseline statistics must cover exactly the modeled machines.")
+        if set(self.machine_calibration) != machine_ids:
+            raise ValueError("Machine calibration must cover exactly the modeled machines.")
+        if set(self.severity_thresholds_by_machine) != machine_ids:
+            raise ValueError("Severity thresholds must cover exactly the modeled machines.")
+        if not self.is_normal_only_training:
+            raise ValueError("Sentinel metadata must record NORMAL-only training.")
+        if self.threshold_basis != "STATISTICAL_DEVIATION_FROM_SIMULATED_NORMAL":
+            raise ValueError("Threshold basis must record simulated-normal statistical deviations.")
+        expected_thresholds = SeverityThresholds.from_config(self.severity_configuration)
+        for machine_id in self.machine_ids:
+            thresholds = self.severity_thresholds_by_machine[machine_id]
+            if thresholds.warning_score != expected_thresholds.warning_score:
+                raise ValueError(f"Warning threshold mismatch for {machine_id}.")
+            if thresholds.critical_score != expected_thresholds.critical_score:
+                raise ValueError(f"Critical threshold mismatch for {machine_id}.")
+            if thresholds.critical_z != expected_thresholds.critical_z:
+                raise ValueError(f"Critical z threshold mismatch for {machine_id}.")
+        if self.training_sample_count < self.unique_training_sample_count:
+            raise ValueError("Training sample count cannot be below the unique sample count.")
+        if sum(self.training_samples_per_machine.values()) != self.unique_training_sample_count:
+            raise ValueError("Per-machine sample counts must sum to the unique training count.")
+        if self.training_sample_count - self.unique_training_sample_count != self.duplicate_records_removed:
+            raise ValueError("Duplicate count must match raw minus unique training samples.")
+        if any(
+            count < self.hyperparameters.max_samples
+            for count in self.training_samples_per_machine.values()
+        ):
+            raise ValueError("Every machine requires at least max_samples training records.")
         for machine_id in self.machine_ids:
             if set(self.baseline_statistics[machine_id]) != set(ANOMALY_FEATURES):
                 raise ValueError(f"Baseline feature schema mismatch for {machine_id}.")
+            calibration = self.machine_calibration[machine_id]
+            if calibration.anomaly_flag_rate > self.max_normal_flag_rate + 1e-12:
+                raise ValueError(f"Machine {machine_id} exceeds the maximum normal flag rate.")
+        if not self.library_versions:
+            raise ValueError("Library versions must not be empty.")
         if self.hyperparameters.contamination != self.contamination:
             raise ValueError("Contamination metadata values must agree.")
         return self

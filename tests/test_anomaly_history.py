@@ -95,3 +95,25 @@ def test_invalid_time_range_and_naive_timestamp_are_rejected():
         history.get_history(start_time=start + timedelta(seconds=1), end_time=start)
     with pytest.raises(ValueError, match="timezone"):
         history.get_history(start_time=datetime(2026, 11, 30))
+
+
+def test_history_buffer_bound_keeps_most_recent_records():
+    history = AnomalyHistory(max_records=3)
+    start = datetime(2026, 11, 30, tzinfo=timezone.utc)
+    records = [
+        make_record("MCH-001", start + timedelta(seconds=index), index % 2 == 0)
+        for index in range(5)
+    ]
+    for record in records:
+        history.record(record)
+
+    assert len(history) == 3
+    assert history.max_records == 3
+    assert history.get_history() == records[-3:]
+    assert history.latest("MCH-001") == records[-1]
+
+
+def test_unbounded_history_by_default_and_invalid_bound_rejected():
+    assert AnomalyHistory().max_records is None
+    with pytest.raises(ValueError, match="max_records"):
+        AnomalyHistory(max_records=0)

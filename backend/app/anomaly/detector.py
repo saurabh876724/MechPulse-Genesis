@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+import numpy as np
+
 from app.simulator.schemas import SensorReading
 
 from .alert_manager import AlertManager
+from .exceptions import UnknownMachineError
 from .feature_extractor import extract_feature_frame, reading_features
 from .history import AnomalyHistory
 from .model_loader import AnomalyModelBundle
@@ -18,6 +21,7 @@ from .schemas import (
     DetectionStatus,
     SentinelOutcome,
     SeverityConfig,
+    SeverityThresholds,
 )
 from .severity import classify_severity
 
@@ -30,20 +34,32 @@ class AnomalyDetector:
     ) -> None:
         self.bundle = bundle
         self.severity_config = severity_config or bundle.metadata.severity_configuration
+        if severity_config is not None:
+            override = SeverityThresholds.from_config(severity_config)
+            self.severity_thresholds = {
+                machine_id: override for machine_id in bundle.metadata.machine_ids
+            }
+        else:
+            self.severity_thresholds = bundle.metadata.severity_thresholds_by_machine
 
     def detect(self, reading: SensorReading) -> AnomalyDetectionResult:
         if not isinstance(reading, SensorReading):
             raise TypeError("Expected a validated SensorReading instance.")
         if reading.machine_id not in self.bundle.models:
-            raise ValueError(f"No anomaly model is registered for machine {reading.machine_id}.")
+            raise UnknownMachineError(
+                f"No anomaly model is registered for machine {reading.machine_id}."
+            )
 
         features = extract_feature_frame(reading)
         pipeline = self.bundle.models[reading.machine_id]
         anomaly_score = float(pipeline.decision_function(features)[0])
+        if not np.isfinite(anomaly_score):
+            raise ValueError("Isolation Forest returned a non-finite anomaly score.")
         prediction = int(pipeline.predict(features)[0])
         anomaly_detected = prediction == -1
         if anomaly_detected != (anomaly_score < 0.0):
             raise RuntimeError("Isolation Forest prediction and decision score disagree.")
+        thresholds = self.severity_thresholds[reading.machine_id]
 
         values = reading_features(reading)
         baseline = self.bundle.metadata.baseline_statistics[reading.machine_id]
@@ -74,7 +90,7 @@ class AnomalyDetector:
                 anomaly_detected,
                 anomaly_score,
                 max_abs_z,
-                self.severity_config,
+                thresholds,
             ),
             affected_parameters=affected,
             model_version=self.bundle.metadata.model_version,

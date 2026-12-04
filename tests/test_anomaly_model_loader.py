@@ -8,7 +8,14 @@ import pytest
 
 from app.anomaly import (
     ANOMALY_FEATURES,
+    AnomalyDetector,
+    AnomalyModelMetadata,
     AnomalyTrainingConfig,
+    SentinelArtifactCorruptedError,
+    SentinelArtifactIntegrityError,
+    SentinelFeatureSchemaError,
+    SentinelMetadataMismatchError,
+    UnknownMachineError,
     build_isolation_forest_pipeline,
     generate_condition_readings,
     load_anomaly_model,
@@ -95,6 +102,115 @@ def test_metadata_hyperparameter_mismatch_is_rejected(saved_bundle):
     altered = metadata.hyperparameters.model_copy(update={"n_estimators": 31})
     with pytest.raises(ValueError, match="n_estimators"):
         validate_anomaly_model(models, metadata.model_copy(update={"hyperparameters": altered}))
+
+
+def test_metadata_calibration_machine_mismatch_is_rejected(saved_bundle):
+    _, metadata, _, _, _ = saved_bundle
+    first_machine = metadata.machine_ids[0]
+    payload = metadata.model_dump(mode="json")
+    payload["machine_calibration"].pop(first_machine)
+    with pytest.raises(ValueError, match="calibration"):
+        AnomalyModelMetadata.model_validate(payload)
+
+
+def test_corrupt_anomaly_artifact_is_rejected(saved_bundle, tmp_path):
+    _, _, _, _, metadata_path = saved_bundle
+    artifact = tmp_path / "corrupt.joblib"
+    artifact.write_bytes(b"not a joblib artifact")
+    with pytest.raises(SentinelArtifactIntegrityError, match="SHA-256"):
+        load_anomaly_model(artifact, metadata_path)
+
+
+def test_corrupt_artifact_without_recorded_digest_is_rejected(saved_bundle, tmp_path):
+    _, _, _, _, metadata_path = saved_bundle
+    payload = json.loads(metadata_path.read_text(encoding="utf-8"))
+    payload.pop("artifact_sha256")
+    stripped = tmp_path / "metadata.json"
+    stripped.write_text(json.dumps(payload), encoding="utf-8")
+    artifact = tmp_path / "corrupt.joblib"
+    artifact.write_bytes(b"not a joblib artifact")
+    with pytest.raises(SentinelArtifactCorruptedError, match="deserialized"):
+        load_anomaly_model(artifact, stripped)
+
+
+def test_truncated_anomaly_artifact_is_rejected(saved_bundle, tmp_path):
+    _, _, _, model_path, metadata_path = saved_bundle
+    payload = json.loads(metadata_path.read_text(encoding="utf-8"))
+    payload.pop("artifact_sha256")
+    stripped = tmp_path / "metadata.json"
+    stripped.write_text(json.dumps(payload), encoding="utf-8")
+    truncated = tmp_path / "truncated.joblib"
+    data = model_path.read_bytes()
+    truncated.write_bytes(data[: len(data) // 3])
+    with pytest.raises(SentinelArtifactCorruptedError, match="deserialized"):
+        load_anomaly_model(truncated, stripped)
+
+
+def test_empty_anomaly_artifact_is_rejected(saved_bundle, tmp_path):
+    _, _, _, _, metadata_path = saved_bundle
+    payload = json.loads(metadata_path.read_text(encoding="utf-8"))
+    payload.pop("artifact_sha256")
+    stripped = tmp_path / "metadata.json"
+    stripped.write_text(json.dumps(payload), encoding="utf-8")
+    empty = tmp_path / "empty.joblib"
+    empty.write_bytes(b"")
+    with pytest.raises(SentinelArtifactCorruptedError, match="empty"):
+        load_anomaly_model(empty, stripped)
+
+
+def test_sha256_mismatch_is_rejected(saved_bundle, tmp_path):
+    _, _, _, model_path, metadata_path = saved_bundle
+    payload = json.loads(metadata_path.read_text(encoding="utf-8"))
+    payload["artifact_sha256"] = "0" * 64
+    tampered = tmp_path / "metadata.json"
+    tampered.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(SentinelArtifactIntegrityError, match="SHA-256"):
+        load_anomaly_model(model_path, tampered)
+
+
+def test_artifact_outside_trusted_directory_is_rejected(saved_bundle, tmp_path):
+    _, _, _, model_path, metadata_path = saved_bundle
+    trusted = tmp_path / "trusted"
+    trusted.mkdir()
+    with pytest.raises(SentinelMetadataMismatchError, match="trusted directory"):
+        load_anomaly_model(model_path, metadata_path, trusted_dir=trusted)
+
+
+def test_six_feature_model_is_rejected(saved_bundle):
+    models, metadata, readings, _, _ = saved_bundle
+    config = AnomalyTrainingConfig(n_estimators=5, max_samples=2, n_jobs=1)
+    pipeline = build_isolation_forest_pipeline(config)
+    machine_readings = [reading for reading in readings if reading.machine_id == "MCH-001"][:5]
+    features = extract_feature_frame(machine_readings)
+    pipeline.fit(features.loc[:, list(ANOMALY_FEATURES[:6])])
+    reduced_metadata = metadata.model_copy(update={"machine_ids": ("MCH-001",)})
+
+    with pytest.raises(SentinelFeatureSchemaError, match="7|feature"):
+        validate_anomaly_model({"MCH-001": pipeline}, reduced_metadata)
+
+
+def test_nan_and_inf_features_are_rejected(saved_bundle):
+    _, _, readings, _, _ = saved_bundle
+    machine_reading = next(reading for reading in readings if reading.machine_id == "MCH-001")
+    frame = extract_feature_frame(machine_reading)
+    for invalid, message in ((np.nan, "missing or non-numeric"), (np.inf, "finite"), (-np.inf, "finite")):
+        corrupted = frame.copy()
+        corrupted.loc[0, ANOMALY_FEATURES[0]] = invalid
+        with pytest.raises(ValueError, match=message):
+            extract_feature_frame(corrupted)
+
+
+def test_unknown_machine_is_rejected(saved_bundle):
+    _, _, readings, _, _ = saved_bundle
+    bundle = validate_anomaly_model(
+        {machine_id: pipeline for machine_id, pipeline in saved_bundle[0].items()},
+        saved_bundle[1],
+    )
+    detector = AnomalyDetector(bundle)
+    reading = readings[0]
+    unknown = reading.model_copy(update={"machine_id": "MCH-999"})
+    with pytest.raises(UnknownMachineError, match="MCH-999"):
+        detector.detect(unknown)
 
 
 def test_invalid_metadata_json_is_rejected(saved_bundle, tmp_path):

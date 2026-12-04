@@ -17,7 +17,10 @@ def _normalize_timestamp(value: datetime) -> datetime:
 
 
 class AnomalyHistory:
-    def __init__(self) -> None:
+    def __init__(self, max_records: int | None = None) -> None:
+        if max_records is not None and max_records < 1:
+            raise ValueError("max_records must be a positive integer or None.")
+        self._max_records = max_records
         self._records: list[AnomalyRecord] = []
         self._lock = threading.RLock()
 
@@ -26,7 +29,14 @@ class AnomalyHistory:
             raise TypeError("History entries must be AnomalyRecord instances.")
         with self._lock:
             self._records.append(record)
+            if self._max_records is not None and len(self._records) > self._max_records:
+                overflow = len(self._records) - self._max_records
+                del self._records[:overflow]
         return record
+
+    @property
+    def max_records(self) -> int | None:
+        return self._max_records
 
     def add(self, record: AnomalyRecord) -> AnomalyRecord:
         return self.record(record)
