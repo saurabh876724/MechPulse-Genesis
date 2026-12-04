@@ -23,3 +23,6 @@ pytest==8.3.4
 
 # Task 4: CPU-compatible XGBoost
 xgboost-cpu==2.1.4
+
+# Task 7: FastAPI TestClient transport
+httpx==0.28.1

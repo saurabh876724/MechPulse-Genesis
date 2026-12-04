@@ -39,11 +39,11 @@ An anomaly is not a confirmed mechanical fault, and a CRITICAL severity is a con
 | 6 | MechPulse Sentinel Isolation Forest anomaly detection | Implemented |
 | 6.1 | ML inference and artifact hardening | Implemented |
 | 6.2 | Sentinel calibration and metadata validation | Implemented |
-| 6.3 | Documentation and README synchronization | This document |
-| 7 | REST API and persistence (FastAPI endpoints, database) | **Planned** |
-| 8 | Frontend, RAG assistant, and deployment | **Planned** |
+| 6.3 | Documentation and README synchronization | Implemented |
+| 7 | FastAPI REST API (inference, Sentinel, managed simulator) | Implemented (in-memory persistence) |
+| 8 | Database persistence, frontend, RAG assistant, and deployment | **Planned** |
 
-No API endpoints, database persistence, React frontend, RAG pipeline, or Docker services are implemented yet. `backend/app/main.py` exposes only the FastAPI application object, and `docker-compose.yml` defines no services.
+The `/api/v1` REST API is implemented with in-memory telemetry storage; database persistence (PostgreSQL/SQLAlchemy/Alembic), the React frontend, the RAG pipeline, and Docker services are not implemented yet.
 
 ## Architecture
 
@@ -80,6 +80,8 @@ Anomaly (decision_function score, not a probability)
 
 The two pipelines are intentionally separate: Sentinel consumes seven channels (including pressure and vibration), while failure prediction consumes exactly the six AI4I features. Sentinel never uses AI4I failure labels.
 
+Task 7 exposes both pipelines through a FastAPI service (`/api/v1`): the failure-prediction bundle and the per-machine Sentinel detectors are loaded once at startup into `app.state.model_registry`, a managed in-process simulator runner feeds readings through Sentinel, and results are served from a bounded in-memory telemetry repository behind a storage-agnostic protocol (`TelemetryRepositoryProtocol`) so Task 8 can swap in PostgreSQL.
+
 ## Implemented Features
 
 - **Failure prediction** (Task 4): Random Forest and XGBoost pipelines with a shared preprocessor; inner-validation tuning; recall-preferring threshold selection; outer-test evaluation performed once.
@@ -87,6 +89,7 @@ The two pipelines are intentionally separate: Sentinel consumes seven channels (
 - **Virtual simulator** (Task 5): five seeded machines (Motor, Pump, Compressor, Fan, Conveyor), seven sensor channels, NORMAL / WARNING / CRITICAL conditions, CSV/JSON export.
 - **Anomaly detection** (Task 6): per-machine Isolation Forest, robust median/MAD z-score explanations, severity rules, thread-safe history, cooldown-aware alerts.
 - **Sentinel hardening** (Task 6.2): per-machine empirical calibration manifest, monotone severity thresholds, metadata invariants, artifact SHA-256 verification, typed errors.
+- **REST API** (Task 7): versioned `/api/v1` routers for health, machines, simulator control, failure prediction, anomaly detection, alerts, and maintenance status; startup model loading, non-blocking CPU inference via the threadpool, structured request logging with credential scrubbing, centralized error responses, optional `X-API-Key` authentication, and environment-driven CORS.
 
 ## Technology Stack (verified versions)
 
@@ -113,15 +116,16 @@ Versions below were verified inside the existing `.venv` (Python 3.10.0).
 MechPulse/
 ├── backend/
 │   ├── app/
-│   │   ├── api/routes/          # empty package (Task 7)
-│   │   ├── core/               # empty package (Task 7)
-│   │   ├── database/           # empty package (Task 7)
+│   │   ├── api/                # Task 7 routers, schemas, middleware, exception handlers
+│   │   │   └── routes/          # health, machines, simulator, predictions, anomalies, alerts, maintenance
+│   │   ├── core/               # Task 7 settings, error types, structured logging, API-key security
+│   │   ├── database/           # empty package (Task 8)
 │   │   ├── ml/                 # preprocessing, training, evaluation, hardened inference
 │   │   ├── simulator/          # Task 5 virtual machines and sensors
 │   │   ├── anomaly/            # Task 6 Sentinel detection, severity, history, alerts
 │   │   ├── rag/                # empty package (Task 8)
-│   │   ├── services/           # empty package (Task 7)
-│   │   └── main.py             # FastAPI application object
+│   │   ├── services/           # Task 7 model registry, simulator runner, telemetry repository
+│   │   └── main.py             # FastAPI application factory and lifespan
 │   ├── data/
 │   │   ├── raw/                # AI4I CSV (git-ignored)
 │   │   ├── processed/          # preprocessing artifacts (git-ignored)
@@ -278,13 +282,52 @@ Sentinel is trained only on NORMAL simulator readings. Per-machine calibration r
 
 Observed scenario sensitivity with the production artifacts (20 cycles, seed 900): NORMAL 2% flagged, WARNING 90%, CRITICAL 100%. Per-machine NORMAL calibration flag rates are 1-2% (100 samples each). Report: `reports/Anomaly_Detection_Report.md`.
 
+## REST API (Task 7)
+
+Start the server from `backend/` (single worker is required because the simulator runner, telemetry buffer, and alert state are in-process):
+
+```powershell
+cd backend
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --workers 1 --port 8000
+```
+
+Interactive docs: `http://127.0.0.1:8000/docs`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/health` | Liveness |
+| GET | `/api/v1/health/ready` | Readiness (models loaded, simulator running) |
+| GET | `/api/v1/machines` | List the five virtual machines |
+| GET | `/api/v1/machines/{machine_id}` | Machine detail (404 if unknown) |
+| GET | `/api/v1/machines/{machine_id}/readings` | Recorded simulator readings |
+| POST | `/api/v1/simulator/start` | Start the managed simulator (202; 409 if already running) |
+| POST | `/api/v1/simulator/stop` | Stop the managed simulator (409 if not running) |
+| GET | `/api/v1/simulator/status` | Runner status (cycles, readings, interval) |
+| POST | `/api/v1/predictions/failure` | Failure prediction from exactly six AI4I features |
+| GET | `/api/v1/machines/{machine_id}/predictions` | Recorded failure predictions |
+| POST | `/api/v1/anomalies/detect` | Sentinel detection from exactly seven channels |
+| GET | `/api/v1/machines/{machine_id}/anomalies` | Recorded anomaly detections |
+| GET | `/api/v1/alerts` | Sentinel alerts (optional `machine_id` filter) |
+| GET | `/api/v1/alerts/{alert_id}` | One alert |
+| PATCH | `/api/v1/alerts/{alert_id}` | Set alert status to `ACKNOWLEDGED` or `RESOLVED` |
+| GET | `/api/v1/machines/{machine_id}/maintenance-status` | Latest probability, anomaly score, open alerts |
+| GET | `/api/v1/maintenance/overview` | Maintenance status for all machines |
+
+Key contracts:
+
+- **Separate feature spaces.** Failure prediction accepts exactly the six AI4I features (`Type`, air/process temperature, rotational speed, torque, tool wear) and rejects pressure, vibration, or any other field with `422`. Anomaly detection accepts exactly seven simulator channels.
+- **Separate scores.** `failure_probability` (with its metadata `decision_threshold`) and the Sentinel `anomaly_score` (`score_type: decision_function`) are never presented as interchangeable.
+- **Provenance.** Simulated inputs are echoed back with `data_source: "SIMULATED"` and `is_synthetic: true`; provenance is never fed to the models.
+- **Errors.** All errors return `{ "error", "message", "request_id" }` with opaque messages for 500s; every response carries an `X-Request-ID` header.
+- **Optional auth.** With `API_KEY_ENABLED=true`, requests must send the key in the `X-API-Key` header (disabled by default for local development).
+
 ## Testing
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
-**Latest verified result:** `207 passed, 14 warnings`. The 14 warnings are third-party deprecations emitted inside `.venv` by Matplotlib's use of pyparsing; no warning originates in MechPulse code. There are no failures or skips when the local model artifacts are present.
+**Latest verified result:** `227 passed, 15 warnings`. The warnings are third-party deprecations emitted inside `.venv` (Matplotlib/pyparsing and Starlette's anyio alias); none originates in MechPulse code. API tests are skipped automatically if the local model artifacts are absent.
 
 ## Configuration
 
@@ -293,9 +336,17 @@ Observed scenario sensitivity with the production artifacts (20 cycles, seed 900
 | Variable | Purpose | Consumed by code |
 |---|---|---|
 | `GEMINI_API_KEY` | Google Gemini API key for the RAG assistant | Not yet (Task 8) |
-| `DATABASE_URL` | Database connection string (`sqlite:///./mechpulse.db`) | Not yet (Task 7) |
-| `APP_ENV` | `development` / `staging` / `production` | Not yet (Task 7) |
-| `SECRET_KEY` | Token-signing secret | Not yet (Task 7) |
+| `DATABASE_URL` | Database connection string (`sqlite:///./mechpulse.db`) | Not yet (Task 8) |
+| `APP_ENV` | `development` / `staging` / `production` | Yes (`app/core/config.py`) |
+| `SECRET_KEY` | Token-signing secret | Not yet (Task 8) |
+| `API_KEY_ENABLED` | Enforce the `X-API-Key` header (default `false`) | Yes |
+| `API_KEY` | Expected API key when enforcement is enabled | Yes |
+| `CORS_ALLOW_ORIGINS` | Comma-separated allowed browser origins | Yes |
+| `MODEL_DIR` | Directory with model artifacts and metadata manifests | Yes |
+| `FAILURE_MODEL_NAME` | `xgboost` (default) or `random_forest` | Yes |
+| `SIMULATOR_SEED` | Deterministic simulator seed (default 42) | Yes |
+| `SIMULATOR_INTERVAL_SECONDS` | Delay between simulator cycles (default 1.0) | Yes |
+| `TELEMETRY_BUFFER_SIZE` | In-memory ring-buffer capacity (default 2000) | Yes |
 
 No secret values belong in this repository.
 
@@ -306,7 +357,8 @@ No secret values belong in this repository.
 - **SHA-256 scope:** The recorded checksums detect corruption or accidental mismatch between an artifact and its metadata. They are **not** a defense against an attacker who can modify both the artifact and the metadata.
 - **Not certified:** Failure probabilities, anomaly scores, severities, and alerts are decision-support outputs, not certified safety assessments or maintenance authorizations.
 - **Local artifacts:** Model binaries, raw data, and simulator output are git-ignored and must be regenerated with the scripts above.
-- **Access control:** No authentication or authorization exists yet; API and database security arrive with Task 7.
+- **Access control:** The API-key check is optional and disabled by default; it is a shared-secret header, not a user identity system. Multi-user authentication and authorization do not exist yet.
+- **Single-worker only:** The simulator runner, telemetry buffer, and alert state live in one process; run `uvicorn --workers 1`. Persistence across restarts arrives with Task 8.
 
 ## Reports & Figures
 
@@ -322,5 +374,5 @@ Notebooks: [01_ai4i_dataset_exploration.ipynb](notebooks/01_ai4i_dataset_explora
 
 ## Roadmap
 
-- **Task 7 (planned):** FastAPI inference and simulator endpoints, database persistence, services layer.
-- **Task 8 (planned):** React dashboard, Gemini RAG assistant over maintenance documents, Docker deployment.
+- **Task 7 (implemented):** FastAPI `/api/v1` inference, Sentinel, and managed-simulator endpoints with in-memory persistence.
+- **Task 8 (planned):** PostgreSQL persistence (SQLAlchemy/Alembic), React dashboard, Gemini RAG assistant over maintenance documents, Docker deployment.
