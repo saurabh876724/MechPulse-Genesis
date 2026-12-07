@@ -17,9 +17,10 @@ from app.api.middleware import RequestContextMiddleware
 from app.api.router import api_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.database.repository import DatabaseTelemetryRepository
+from app.database.session import DatabaseManager
 from app.services.model_registry import load_registry
 from app.services.simulator_runner import SimulatorRunner
-from app.services.telemetry_repository import InMemoryTelemetryRepository
 from app.simulator.registry import create_default_registry
 from app.simulator.schemas import SimulationConfig
 from app.simulator.simulator import SimulationEngine
@@ -27,6 +28,53 @@ from app.simulator.simulator import SimulationEngine
 
 def _load_models(settings: Settings, state):
     state.model_registry = load_registry(settings.model_dir, settings.failure_model_name)
+
+
+def _machine_seed(engine: SimulationEngine) -> list[dict]:
+    return [
+        {
+            "machine_id": machine.machine_id,
+            "equipment_type": machine.equipment_type,
+            "product_type": machine.product_type,
+            "operating_condition": machine.operating_condition.value,
+            "status": machine.status.value,
+        }
+        for machine in engine.registry.list_machines()
+    ]
+
+
+def _model_seed(registry) -> list[dict]:
+    entries = []
+    if registry is not None:
+        bundle = registry.failure_bundle
+        entries.append(
+            {
+                "model_name": bundle.model_name,
+                "model_version": bundle.model_version,
+                "model_kind": "FAILURE_PREDICTION",
+                "target": bundle.metadata.target,
+                "feature_names": list(bundle.metadata.feature_names),
+                "positive_class_label": bundle.metadata.positive_class_label,
+                "decision_threshold": bundle.decision_threshold,
+                "artifact_sha256": bundle.metadata.artifact_sha256,
+                "is_active": True,
+            }
+        )
+        anomaly_bundle = registry.sentinel.detector.bundle
+        entries.append(
+            {
+                "model_name": "isolation_forest",
+                "model_version": anomaly_bundle.metadata.model_version,
+                "model_kind": "ANOMALY_DETECTION",
+                "target": None,
+                "feature_names": list(anomaly_bundle.metadata.input_feature_names),
+                "positive_class_label": None,
+                "decision_threshold": None,
+                "artifact_sha256": anomaly_bundle.metadata.artifact_sha256,
+                "is_active": True,
+            }
+        )
+    return entries
 
 
 @asynccontextmanager
@@ -44,18 +92,34 @@ async def lifespan(app: FastAPI):
         SimulationConfig(interval_seconds=settings.simulator_interval_seconds),
     )
     app.state.simulator_engine = engine
-    app.state.telemetry = InMemoryTelemetryRepository(settings.telemetry_buffer_size)
+    app.state.database = DatabaseManager(
+        settings.database_url,
+        echo=settings.database_echo,
+        pool_size=settings.database_pool_size,
+        max_overflow=settings.database_max_overflow,
+        pool_recycle_seconds=settings.database_pool_recycle_seconds,
+    )
+    app.state.telemetry = DatabaseTelemetryRepository(
+        app.state.database.session_factory,
+        failure_model_name=settings.failure_model_name,
+    )
+    if app.state.telemetry.check_connectivity():
+        app.state.telemetry.seed_reference_data(_machine_seed(engine), _model_seed(app.state.model_registry))
+    else:
+        logger.error("database_unreachable: %s", settings.database_url)
     app.state.alert_status = {}
     app.state.simulator_runner = SimulatorRunner(
         engine,
         app.state.telemetry,
         app.state.model_registry,
         interval_seconds=settings.simulator_interval_seconds,
+        seed=settings.simulator_seed,
     )
     try:
         yield
     finally:
         await app.state.simulator_runner.shutdown()
+        app.state.database.dispose()
         logger.info("shutdown_complete")
 
 

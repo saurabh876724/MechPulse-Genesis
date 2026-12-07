@@ -172,6 +172,7 @@ class ReadinessResponse(BaseModel):
     status: Literal["ready", "not_ready"]
     models_loaded: StrictBool
     simulator_running: StrictBool
+    database_connected: StrictBool = False
 
 
 class ErrorResponse(BaseModel):

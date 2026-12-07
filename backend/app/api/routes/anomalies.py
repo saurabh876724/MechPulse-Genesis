@@ -63,6 +63,24 @@ async def detect_anomaly(request: Request, body: AnomalyDetectionRequest) -> Ano
             max_abs_z_score=detection.max_abs_z_score,
         )
     )
+    alert = outcome.alert
+    telemetry = request.app.state.telemetry
+    if alert is not None and hasattr(telemetry, "add_alert"):
+        from app.services.telemetry_repository import AlertRecord
+
+        telemetry.add_alert(
+            AlertRecord(
+                alert_id=alert.alert_id,
+                machine_id=alert.machine_id,
+                recorded_at=alert.timestamp,
+                anomaly_score=alert.anomaly_score,
+                severity=alert.severity.value,
+                status="OPEN",
+                affected_parameters=list(alert.affected_parameters),
+                model_version=alert.model_version,
+                message=alert.message,
+            )
+        )
     return AnomalyDetectionResponse(
         machine_id=detection.machine_id,
         timestamp=detection.timestamp,

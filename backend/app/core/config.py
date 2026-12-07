@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_MODEL_DIR = BACKEND_DIR / "trained_models"
+DEFAULT_DATABASE_URL = "sqlite:///./mechpulse.db"
 
 
 class Settings(BaseSettings):
@@ -26,9 +27,32 @@ class Settings(BaseSettings):
     simulator_interval_seconds: float = 1.0
     telemetry_buffer_size: int = 2000
 
+    database_url: str = DEFAULT_DATABASE_URL
+    database_url_test: str | None = None
+    database_echo: bool = False
+    database_pool_size: int = 5
+    database_max_overflow: int = 10
+    database_pool_recycle_seconds: int = 1800
+    telemetry_retention_days: int = 0
+
     api_key_enabled: bool = False
     api_key: str = ""
     cors_allow_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+
+    @field_validator("database_url")
+    @classmethod
+    def require_database_url(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("database_url must not be blank.")
+        return cleaned
+
+    @field_validator("telemetry_retention_days")
+    @classmethod
+    def non_negative_retention(cls, value: int) -> int:
+        if value < 0:
+            raise ValueError("telemetry_retention_days must be >= 0 (0 disables pruning).")
+        return value
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod

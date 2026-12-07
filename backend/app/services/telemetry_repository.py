@@ -46,6 +46,19 @@ class AnomalyDetectionRecord:
     max_abs_z_score: float = 0.0
 
 
+@dataclass(frozen=True)
+class AlertRecord:
+    alert_id: str
+    machine_id: str
+    recorded_at: datetime
+    anomaly_score: float
+    severity: str
+    status: str
+    affected_parameters: list[str] = field(default_factory=list)
+    model_version: str = "1.0.0"
+    message: str = ""
+
+
 @runtime_checkable
 class TelemetryRepositoryProtocol(Protocol):
     """Storage seam; Task 8 can provide a PostgreSQL implementation."""

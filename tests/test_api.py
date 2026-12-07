@@ -52,12 +52,26 @@ EXTREME_CHANNELS = {
 
 
 @pytest.fixture()
-def client(tmp_path):
+def api_database_url(tmp_path):
+    """Fresh migrated SQLite database per test - never the development database."""
+    from app.database.base import Base
+    from app.database.session import DatabaseManager
+
+    url = f"sqlite:///{(tmp_path / 'api_test.db').as_posix()}"
+    manager = DatabaseManager(url)
+    Base.metadata.create_all(manager.engine)
+    manager.dispose()
+    return url
+
+
+@pytest.fixture()
+def client(tmp_path, api_database_url):
     settings = Settings(
         model_dir=MODEL_DIR,
         simulator_seed=42,
         simulator_interval_seconds=0.01,
         telemetry_buffer_size=100,
+        database_url=api_database_url,
     )
     with TestClient(create_app(settings)) as test_client:
         yield test_client
@@ -259,11 +273,12 @@ def test_maintenance_status_keeps_probability_and_anomaly_separate(client):
     assert len(overview.json()["machines"]) == 5
 
 
-def test_missing_model_artifacts_returns_503(tmp_path):
+def test_missing_model_artifacts_returns_503(tmp_path, api_database_url):
     settings = Settings(
         model_dir=tmp_path,
         simulator_interval_seconds=0.01,
         telemetry_buffer_size=10,
+        database_url=api_database_url,
     )
     with TestClient(create_app(settings)) as client:
         ready = client.get("/api/v1/health/ready").json()
@@ -273,20 +288,26 @@ def test_missing_model_artifacts_returns_503(tmp_path):
         assert client.post("/api/v1/anomalies/detect", json=SEVEN_CHANNELS).status_code == 503
 
 
-def test_corrupt_model_artifact_returns_not_ready_503(tmp_path):
+def test_corrupt_model_artifact_returns_not_ready_503(tmp_path, api_database_url):
     (tmp_path / "model_metadata.json").write_text("{corrupt", encoding="utf-8")
-    settings = Settings(model_dir=tmp_path, simulator_interval_seconds=0.01, telemetry_buffer_size=10)
+    settings = Settings(
+        model_dir=tmp_path,
+        simulator_interval_seconds=0.01,
+        telemetry_buffer_size=10,
+        database_url=api_database_url,
+    )
     with TestClient(create_app(settings)) as client:
         assert client.get("/api/v1/health/ready").json()["models_loaded"] is False
         assert client.post("/api/v1/predictions/failure", json={"features": SIX_FEATURES}).status_code == 503
 
 
 @requires_artifacts
-def test_api_key_auth_enforcement():
+def test_api_key_auth_enforcement(api_database_url):
     settings = Settings(
         model_dir=MODEL_DIR,
         simulator_interval_seconds=0.01,
         telemetry_buffer_size=10,
+        database_url=api_database_url,
         api_key_enabled=True,
         api_key="test-secret-key",
     )

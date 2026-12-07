@@ -40,10 +40,11 @@ An anomaly is not a confirmed mechanical fault, and a CRITICAL severity is a con
 | 6.1 | ML inference and artifact hardening | Implemented |
 | 6.2 | Sentinel calibration and metadata validation | Implemented |
 | 6.3 | Documentation and README synchronization | Implemented |
-| 7 | FastAPI REST API (inference, Sentinel, managed simulator) | Implemented (in-memory persistence) |
-| 8 | Database persistence, frontend, RAG assistant, and deployment | **Planned** |
+| 7 | FastAPI REST API (inference, Sentinel, managed simulator) | Implemented |
+| 8 | Database persistence (SQLAlchemy 2.0 + Alembic, SQLite now) | Implemented |
+| 9+ | Frontend dashboard, RAG assistant, reporting, deployment | **Planned** |
 
-The `/api/v1` REST API is implemented with in-memory telemetry storage; database persistence (PostgreSQL/SQLAlchemy/Alembic), the React frontend, the RAG pipeline, and Docker services are not implemented yet.
+The `/api/v1` REST API is implemented with persistent storage behind `TelemetryRepositoryProtocol`; the React frontend, the RAG pipeline, PDF reporting, and Docker services are not implemented yet.
 
 ## Architecture
 
@@ -119,7 +120,7 @@ MechPulse/
 │   │   ├── api/                # Task 7 routers, schemas, middleware, exception handlers
 │   │   │   └── routes/          # health, machines, simulator, predictions, anomalies, alerts, maintenance
 │   │   ├── core/               # Task 7 settings, error types, structured logging, API-key security
-│   │   ├── database/           # empty package (Task 8)
+│   │   ├── database/           # Task 8 SQLAlchemy models, engine/session, repository, Alembic
 │   │   ├── ml/                 # preprocessing, training, evaluation, hardened inference
 │   │   ├── simulator/          # Task 5 virtual machines and sensors
 │   │   ├── anomaly/            # Task 6 Sentinel detection, severity, history, alerts
@@ -296,7 +297,7 @@ Interactive docs: `http://127.0.0.1:8000/docs`.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/v1/health` | Liveness |
-| GET | `/api/v1/health/ready` | Readiness (models loaded, simulator running) |
+| GET | `/api/v1/health/ready` | Readiness (models loaded, database reachable, simulator running) |
 | GET | `/api/v1/machines` | List the five virtual machines |
 | GET | `/api/v1/machines/{machine_id}` | Machine detail (404 if unknown) |
 | GET | `/api/v1/machines/{machine_id}/readings` | Recorded simulator readings |
@@ -321,13 +322,40 @@ Key contracts:
 - **Errors.** All errors return `{ "error", "message", "request_id" }` with opaque messages for 500s; every response carries an `X-Request-ID` header.
 - **Optional auth.** With `API_KEY_ENABLED=true`, requests must send the key in the `X-API-Key` header (disabled by default for local development).
 
+## Database (Task 8)
+
+Persistence uses SQLAlchemy 2.0 with Alembic migrations. Development runs on SQLite (`sqlite:///./mechpulse.db`); the same code supports PostgreSQL by changing `DATABASE_URL` (e.g. `postgresql+psycopg://user:password@localhost:5432/mechpulse`), since all backend differences live in the engine URL.
+
+**Schema (7 tables):** `machines`, `simulator_sessions`, `model_metadata` (metadata, checksums, and thresholds only - never model binaries), `sensor_readings`, `failure_predictions`, `anomaly_detections`, `maintenance_alerts`.
+
+**Guarantees:**
+- Foreign keys are enforced (SQLite runs with `PRAGMA foreign_keys=ON`), with `RESTRICT`/`SET NULL` delete rules.
+- `CHECK` constraints reject probabilities outside [0, 1], thresholds outside (0, 1), negative tool wear or pressure, inconsistent anomaly status/severity, and contradictory provenance (`data_source`/`is_synthetic` must agree).
+- Triggers reject predictions or detections whose provenance contradicts their stored reading.
+- All timestamps are UTC (`TIMESTAMPTZ` on PostgreSQL); time-series tables carry `(machine_id, recorded_at DESC)` indexes.
+- A simulator tick is written atomically: readings, detections, alerts, and session counters commit together or not at all.
+- Startup seeding of the 5 machines and active model metadata is idempotent.
+
+**Migrations (from `backend/`):**
+
+```powershell
+..\.venv\Scripts\python.exe -m alembic upgrade head     # apply
+..\.venv\Scripts\python.exe -m alembic downgrade base   # revert
+..\.venv\Scripts\python.exe -m alembic current          # current revision
+```
+
+**Retention:** time-series tables grow indefinitely by default. Set `TELEMETRY_RETENTION_DAYS` to prune older rows; `DatabaseTelemetryRepository.prune_older_than(cutoff)` performs the deletion (0 disables pruning).
+
+**Tests:** database tests use `DATABASE_URL_TEST` only - they are skipped when it is unset and fail if it equals `DATABASE_URL`, so the development database is never touched. Each test runs in a rolled-back `SAVEPOINT`.
+
 ## Testing
 
 ```powershell
+$env:DATABASE_URL_TEST="sqlite:///./test_mechpulse.db"
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
-**Latest verified result:** `227 passed, 15 warnings`. The warnings are third-party deprecations emitted inside `.venv` (Matplotlib/pyparsing and Starlette's anyio alias); none originates in MechPulse code. API tests are skipped automatically if the local model artifacts are absent.
+**Latest verified result:** `251 passed, 15 warnings` (with `DATABASE_URL_TEST` set; database tests skip otherwise). The warnings are third-party deprecations emitted inside `.venv` (Matplotlib/pyparsing and Starlette's anyio alias); none originates in MechPulse code. API tests are skipped automatically if the local model artifacts are absent.
 
 ## Configuration
 
@@ -347,6 +375,12 @@ Key contracts:
 | `SIMULATOR_SEED` | Deterministic simulator seed (default 42) | Yes |
 | `SIMULATOR_INTERVAL_SECONDS` | Delay between simulator cycles (default 1.0) | Yes |
 | `TELEMETRY_BUFFER_SIZE` | In-memory ring-buffer capacity (default 2000) | Yes |
+| `DATABASE_URL` | SQLAlchemy URL for the development database | Yes |
+| `DATABASE_URL_TEST` | Isolated test database (must differ from `DATABASE_URL`) | Tests only |
+| `DATABASE_ECHO` | Log SQL statements (development only) | Yes |
+| `DATABASE_POOL_SIZE` / `DATABASE_MAX_OVERFLOW` | Connection pool sizing for server databases | Yes |
+| `DATABASE_POOL_RECYCLE_SECONDS` | Recycle pooled connections after N seconds | Yes |
+| `TELEMETRY_RETENTION_DAYS` | Prune telemetry older than N days (0 = keep) | Retention helper |
 
 No secret values belong in this repository.
 
@@ -358,7 +392,8 @@ No secret values belong in this repository.
 - **Not certified:** Failure probabilities, anomaly scores, severities, and alerts are decision-support outputs, not certified safety assessments or maintenance authorizations.
 - **Local artifacts:** Model binaries, raw data, and simulator output are git-ignored and must be regenerated with the scripts above.
 - **Access control:** The API-key check is optional and disabled by default; it is a shared-secret header, not a user identity system. Multi-user authentication and authorization do not exist yet.
-- **Single-worker only:** The simulator runner, telemetry buffer, and alert state live in one process; run `uvicorn --workers 1`. Persistence across restarts arrives with Task 8.
+- **Single-worker only:** The simulator runner and Sentinel alert state live in one process; run `uvicorn --workers 1`. Telemetry now persists in the database across restarts.
+- **SQLite in development:** File databases serialize writers and have no native timezone types; production deployments should switch `DATABASE_URL` to PostgreSQL.
 
 ## Reports & Figures
 
@@ -374,5 +409,6 @@ Notebooks: [01_ai4i_dataset_exploration.ipynb](notebooks/01_ai4i_dataset_explora
 
 ## Roadmap
 
-- **Task 7 (implemented):** FastAPI `/api/v1` inference, Sentinel, and managed-simulator endpoints with in-memory persistence.
-- **Task 8 (planned):** PostgreSQL persistence (SQLAlchemy/Alembic), React dashboard, Gemini RAG assistant over maintenance documents, Docker deployment.
+- **Task 7 (implemented):** FastAPI `/api/v1` inference, Sentinel, and managed-simulator endpoints.
+- **Task 8 (implemented):** SQLAlchemy 2.0 + Alembic persistence behind the repository seam (SQLite now, PostgreSQL-ready).
+- **Task 9+ (planned):** React dashboard, RAG assistant, maintenance recommendations, PDF reports, Docker deployment.
