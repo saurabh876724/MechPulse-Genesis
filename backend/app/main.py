@@ -104,7 +104,10 @@ async def lifespan(app: FastAPI):
         failure_model_name=settings.failure_model_name,
     )
     if app.state.telemetry.check_connectivity():
-        app.state.telemetry.seed_reference_data(_machine_seed(engine), _model_seed(app.state.model_registry))
+        try:
+            app.state.telemetry.seed_reference_data(_machine_seed(engine), _model_seed(app.state.model_registry))
+        except Exception as error:
+            logger.error("database_seed_failed (run 'alembic upgrade head'): %s", error)
     else:
         logger.error("database_unreachable: %s", settings.database_url)
     app.state.alert_status = {}

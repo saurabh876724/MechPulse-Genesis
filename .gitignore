@@ -53,6 +53,7 @@ backend/data/simulated/*
 node_modules/
 frontend/dist/
 frontend/build/
+*.tsbuildinfo
 
 # ---- Temporary files ----
 *.tmp
