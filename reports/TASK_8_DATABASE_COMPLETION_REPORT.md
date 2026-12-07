@@ -1,8 +1,8 @@
 # Task 8 Completion Report — Database & Persistence
 
 Date: 2026-12-08
-Commit: pending (filled after commit)
-Push status: pending
+Commit: `4e6cc96` (feat(db): add SQLite persistence and migrations)
+Push status: pushed to `origin/main`
 
 ## Implementation summary
 
@@ -67,5 +67,5 @@ None.
 
 ## Git
 
-Commit hash: pending
-Push: pending
+Commit hash: `4e6cc96`
+Push: pushed to `origin/main` (verified `4e18bb0..4e6cc96`)
