@@ -15,26 +15,33 @@ export function OverviewPage() {
 
   const machineList = machines.data ?? [];
   const statuses = overview.data?.machines ?? [];
-  const normal = statuses.filter((m) => m.latest_severity === null || m.latest_severity === "NORMAL").length;
+  // Missing data is "no data", never "healthy".
+  const normal = statuses.filter((m) => m.latest_severity === "NORMAL").length;
   const warning = statuses.filter((m) => m.latest_severity === "WARNING").length;
   const critical = statuses.filter((m) => m.latest_severity === "CRITICAL").length;
+  const noData = statuses.filter((m) => m.latest_severity === null).length;
   const alertList = alerts.data ?? [];
+  // "Active" means alerts still awaiting action, not the full historical list.
   const openAlerts = alertList.filter((a) => a.status === "OPEN").length;
   const predictions = statuses.filter((m) => m.predicted_failure_probability !== null).length;
   const anomalies = statuses.filter((m) => m.latest_anomaly_score !== null).length;
-  const lastUpdate = alertList[0]?.timestamp ?? null;
+  const lastUpdate =
+    alertList.length > 0
+      ? alertList.map((a) => a.timestamp).sort((a, b) => b.localeCompare(a))[0]
+      : null;
   const noDataYet = statuses.every((m) => m.latest_anomaly_score === null && m.predicted_failure_probability === null);
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
         <KpiCard label="Total machines" value={machineList.length} tone="accent" />
         <KpiCard label="Normal" value={normal} tone="ok" />
         <KpiCard label="Warning" value={warning} tone="warn" />
         <KpiCard label="Critical" value={critical} tone="crit" />
+        <KpiCard label="No data" value={noData} tone="neutral" hint="Not yet evaluated" />
         <KpiCard label="Failure predictions" value={predictions} tone="neutral" />
         <KpiCard label="Anomaly detections" value={anomalies} tone="neutral" />
-        <KpiCard label="Active alerts" value={openAlerts} tone={openAlerts ? "crit" : "ok"} />
+        <KpiCard label="Active alerts" value={openAlerts} tone={openAlerts ? "crit" : "ok"} hint="Open alerts only" />
       </div>
 
       {noDataYet && (
@@ -68,7 +75,7 @@ export function OverviewPage() {
                   </Link>
                 </div>
                 <div className="flex items-center gap-2">
-                  {machine.open_alerts > 0 && <Badge label={`${machine.open_alerts} alerts`} tone="OPEN" />}
+                  {machine.open_alerts > 0 && <Badge label={`${machine.open_alerts} open`} tone="OPEN" />}
                   <Badge label={machine.latest_severity ?? "NO DATA"} tone={machine.latest_severity ?? "STOPPED"} />
                 </div>
               </li>
