@@ -26,7 +26,7 @@ Last updated: 2026-12-08 (after Task 8)
 | 8 | SQLite persistence (SQLAlchemy 2.0 + Alembic) | Implemented |
 | 9 | React dashboard | Implemented (`7e80a7e`) |
 | 10 | Frontend/backend integration | Implemented (`7e2736b`) |
-| 11 | RAG maintenance assistant | **Not started** |
+| 11 | RAG maintenance assistant | Implemented (`0fa8ffc`) |
 | 12 | Maintenance recommendation engine | **Not started** |
 | 13 | PDF reporting | **Not started** |
 | 14 | Security, Docker, deployment | **Not started** |
