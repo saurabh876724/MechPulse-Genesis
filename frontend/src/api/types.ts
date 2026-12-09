@@ -131,3 +131,67 @@ export interface AnomalyDetectionRequest {
   pressure_bar: number;
   vibration_mm_s: number;
 }
+
+export interface AssistantStatus {
+  configured: boolean;
+  gemini_configured: boolean;
+  gemini_model: string;
+  embedding_model: string;
+  embedding_loaded: boolean;
+  documents: number;
+  ready_documents: number;
+  failed_documents: number;
+  indexed_chunks: number;
+  vector_chunks: number | null;
+}
+
+export interface AssistantDocument {
+  document_id: string;
+  original_filename: string;
+  file_type: string;
+  status: string;
+  chunk_count: number;
+  page_count: number | null;
+  file_size_bytes: number;
+  embedding_model: string | null;
+  error_message: string | null;
+  uploaded_at: string;
+  indexed_at: string | null;
+}
+
+export interface Citation {
+  document_id: string;
+  document_name: string;
+  page_number: number | null;
+  section: string | null;
+  chunk_id: string;
+  excerpt: string;
+}
+
+export interface AssistantQueryResponse {
+  conversation_id: string;
+  answer: string;
+  grounded: boolean;
+  citations: Citation[];
+  llm_model: string | null;
+}
+
+export interface ConversationView {
+  conversation_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssistantMessageView {
+  id: number;
+  role: string;
+  content: string;
+  citations: Citation[] | null;
+  created_at: string;
+}
+
+export interface ConversationDetail {
+  conversation: ConversationView;
+  messages: AssistantMessageView[];
+}

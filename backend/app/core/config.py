@@ -39,6 +39,42 @@ class Settings(BaseSettings):
     api_key: str = ""
     cors_allow_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
 
+    rag_documents_dir: Path = BACKEND_DIR / "data" / "documents"
+    rag_chroma_dir: Path = BACKEND_DIR / "data" / "chroma"
+    embedding_model_name: str = "all-MiniLM-L6-v2"
+    embedding_device: str = "cpu"
+    chroma_collection_name: str = "mechpulse_maintenance_chunks"
+    chunk_size: int = 800
+    chunk_overlap: int = 120
+    max_upload_size_mb: int = 20
+    retrieval_top_k: int = 4
+    retrieval_min_similarity: float = 0.25
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.0-flash"
+    gemini_timeout_seconds: float = 30.0
+
+    @field_validator("chunk_overlap")
+    @classmethod
+    def overlap_below_chunk_size(cls, value: int, info) -> int:
+        chunk_size = info.data.get("chunk_size", 800)
+        if value < 0 or value >= chunk_size:
+            raise ValueError("chunk_overlap must be >= 0 and smaller than chunk_size.")
+        return value
+
+    @field_validator("retrieval_min_similarity")
+    @classmethod
+    def similarity_in_range(cls, value: float) -> float:
+        if not -1.0 <= value <= 1.0:
+            raise ValueError("retrieval_min_similarity must be within [-1, 1].")
+        return value
+
+    @field_validator("max_upload_size_mb")
+    @classmethod
+    def positive_upload_limit(cls, value: int) -> int:
+        if value < 1:
+            raise ValueError("max_upload_size_mb must be positive.")
+        return value
+
     @field_validator("database_url")
     @classmethod
     def require_database_url(cls, value: str) -> str:

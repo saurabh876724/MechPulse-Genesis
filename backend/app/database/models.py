@@ -306,6 +306,90 @@ class MaintenanceAlertRow(TimestampMixin, Base):
     )
 
 
+class AssistantDocument(TimestampMixin, Base):
+    """Registry of uploaded maintenance documents (source of truth for status)."""
+
+    __tablename__ = "assistant_documents"
+
+    document_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    file_type: Mapped[str] = mapped_column(String(8), nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    stored_filename: Mapped[str] = mapped_column(String(80), nullable=False)
+    file_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="UPLOADED")
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    uploaded_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    indexed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('UPLOADED', 'PROCESSING', 'READY', 'FAILED', 'DELETED')",
+            name="document_status_values",
+        ),
+        CheckConstraint("file_type IN ('pdf', 'docx', 'txt')", name="document_file_type_values"),
+        CheckConstraint("file_size_bytes > 0", name="document_size_positive"),
+        CheckConstraint("chunk_count >= 0", name="document_chunk_count_non_negative"),
+        Index("ix_assistant_documents_status", "status"),
+    )
+
+
+class AssistantChunk(TimestampMixin, Base):
+    """Persisted chunk metadata mirrored into ChromaDB (stable ids)."""
+
+    __tablename__ = "assistant_chunks"
+
+    chunk_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("assistant_documents.document_id", ondelete="CASCADE"), nullable=False
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    page_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    section: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("chunk_index >= 0", name="chunk_index_non_negative"),
+        Index("ix_assistant_chunks_document", "document_id", "chunk_index"),
+    )
+
+
+class AssistantConversation(TimestampMixin, Base):
+    __tablename__ = "assistant_conversations"
+
+    conversation_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+
+    messages: Mapped[list["AssistantMessage"]] = relationship(
+        back_populates="conversation", cascade="all, delete-orphan"
+    )
+
+
+class AssistantMessage(TimestampMixin, Base):
+    __tablename__ = "assistant_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("assistant_conversations.conversation_id", ondelete="CASCADE"), nullable=False
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    citations: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("role IN ('user', 'assistant', 'system')", name="message_role_values"),
+        Index("ix_assistant_messages_conversation", "conversation_id", "id"),
+    )
+
+    conversation: Mapped[AssistantConversation] = relationship(back_populates="messages")
+
+
 _SQLITE_TRIGGERS = (
     """
     CREATE TRIGGER IF NOT EXISTS trg_failure_predictions_provenance
@@ -347,6 +431,10 @@ for statement in _SQLITE_TRIGGERS:
 
 __all__: list[Any] = [
     "AnomalyDetectionRow",
+    "AssistantChunk",
+    "AssistantConversation",
+    "AssistantDocument",
+    "AssistantMessage",
     "FailurePredictionRow",
     "Machine",
     "MaintenanceAlertRow",

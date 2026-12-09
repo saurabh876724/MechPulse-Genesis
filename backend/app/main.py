@@ -111,6 +111,13 @@ async def lifespan(app: FastAPI):
     else:
         logger.error("database_unreachable: %s", settings.database_url)
     app.state.alert_status = {}
+    try:
+        from app.rag.services import build_rag_services
+
+        app.state.rag = build_rag_services(settings, app.state.database.session_factory)
+    except Exception as error:
+        app.state.rag = None
+        logger.error("rag_init_failed: %s", error)
     app.state.simulator_runner = SimulatorRunner(
         engine,
         app.state.telemetry,

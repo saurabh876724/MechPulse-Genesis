@@ -3,6 +3,11 @@ import type {
   AnomalyDetection,
   AnomalyDetectionRequest,
   ApiErrorBody,
+  AssistantDocument,
+  AssistantQueryResponse,
+  AssistantStatus,
+  ConversationDetail,
+  ConversationView,
   FailurePrediction,
   FailurePredictionRequest,
   Health,
@@ -53,6 +58,44 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+async function uploadFile<T>(path: string, file: File): Promise<T> {
+  const form = new FormData();
+  form.append("file", file);
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_URL}/api/v1${path}`, { method: "POST", body: form });
+  } catch {
+    throw new ApiError(0, {
+      error: "network_error",
+      message: "Cannot reach the MechPulse backend. Is it running on " + BASE_URL + "?",
+      request_id: "",
+    });
+  }
+  if (!response.ok) {
+    let body: ApiErrorBody | null = null;
+    try {
+      body = (await response.json()) as ApiErrorBody;
+    } catch {
+      body = null;
+    }
+    throw new ApiError(response.status, body);
+  }
+  return (await response.json()) as T;
+}
+
+async function requestNoContent(path: string, init: RequestInit): Promise<void> {
+  const response = await fetch(`${BASE_URL}/api/v1${path}`, init);
+  if (!response.ok) {
+    let body: ApiErrorBody | null = null;
+    try {
+      body = (await response.json()) as ApiErrorBody;
+    } catch {
+      body = null;
+    }
+    throw new ApiError(response.status, body);
+  }
+}
+
 export const api = {
   baseUrl: BASE_URL,
   health: () => request<Health>("/health"),
@@ -83,4 +126,25 @@ export const api = {
     request<FailurePrediction>("/predictions/failure", { method: "POST", body: JSON.stringify(body) }),
   detectAnomaly: (body: AnomalyDetectionRequest) =>
     request<AnomalyDetection>("/anomalies/detect", { method: "POST", body: JSON.stringify(body) }),
+  assistantStatus: () => request<AssistantStatus>("/assistant/status"),
+  assistantDocuments: () => request<AssistantDocument[]>("/assistant/documents"),
+  uploadAssistantDocument: (file: File) => uploadFile<AssistantDocument>("/assistant/documents", file),
+  deleteAssistantDocument: (id: string) =>
+    requestNoContent(`/assistant/documents/${id}`, { method: "DELETE" }),
+  reindexAssistantDocument: (id: string) =>
+    request<AssistantDocument>(`/assistant/documents/${id}/reindex`, { method: "POST" }),
+  assistantQuery: (question: string, conversationId: string | null) =>
+    request<AssistantQueryResponse>("/assistant/query", {
+      method: "POST",
+      body: JSON.stringify({ question, conversation_id: conversationId }),
+    }),
+  conversations: () => request<ConversationView[]>("/assistant/conversations"),
+  conversation: (id: string) => request<ConversationDetail>(`/assistant/conversations/${id}`),
+  createConversation: (title?: string) =>
+    request<ConversationView>("/assistant/conversations", {
+      method: "POST",
+      body: JSON.stringify(title ? { title } : {}),
+    }),
+  deleteConversation: (id: string) =>
+    requestNoContent(`/assistant/conversations/${id}`, { method: "DELETE" }),
 };

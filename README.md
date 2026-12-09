@@ -42,9 +42,12 @@ An anomaly is not a confirmed mechanical fault, and a CRITICAL severity is a con
 | 6.3 | Documentation and README synchronization | Implemented |
 | 7 | FastAPI REST API (inference, Sentinel, managed simulator) | Implemented |
 | 8 | Database persistence (SQLAlchemy 2.0 + Alembic, SQLite now) | Implemented |
-| 9+ | Frontend dashboard, RAG assistant, reporting, deployment | **Planned** |
+| 9 | React dashboard | Implemented |
+| 10 | Frontend/backend integration | Implemented |
+| 11 | RAG maintenance knowledge assistant | Implemented |
+| 12+ | Recommendation engine, reporting, deployment | **Planned** |
 
-The `/api/v1` REST API is implemented with persistent storage behind `TelemetryRepositoryProtocol`; the React frontend, the RAG pipeline, PDF reporting, and Docker services are not implemented yet.
+The `/api/v1` REST API is implemented with persistent storage behind `TelemetryRepositoryProtocol`, the React dashboard is integrated with it, and the AI Assistant is a real document-grounded RAG pipeline. The maintenance recommendation engine, PDF reporting, and Docker deployment are not implemented yet.
 
 ## Architecture
 
@@ -105,10 +108,11 @@ Versions below were verified inside the existing `.venv` (Python 3.10.0).
 | Machine Learning | scikit-learn 1.7.2, XGBoost (CPU) 2.1.4 |
 | Anomaly Detection | Isolation Forest (scikit-learn, per-machine, unsupervised) |
 | Serialization | joblib 1.6.0 |
-| Testing | pytest 8.3.4 |
-| LLM / RAG | Google Gemini + vector store *(planned)* |
+| Testing | pytest 8.3.4, Vitest 5 + React Testing Library (frontend) |
+| RAG | ChromaDB 1.5.9, Sentence Transformers 5.7.0 (`all-MiniLM-L6-v2`, CPU), google-genai 2.33.0 (Gemini) |
+| LLM / RAG | Google Gemini + ChromaDB vector store |
 | Database | SQLite (dev) -> PostgreSQL *(planned)* |
-| Frontend | React *(planned)* |
+| Frontend | React 19 + TypeScript + Vite 8 + Tailwind CSS 4 |
 | Containerisation | Docker, Docker Compose *(planned)* |
 
 ## Folder Structure
@@ -124,7 +128,7 @@ MechPulse/
 │   │   ├── ml/                 # preprocessing, training, evaluation, hardened inference
 │   │   ├── simulator/          # Task 5 virtual machines and sensors
 │   │   ├── anomaly/            # Task 6 Sentinel detection, severity, history, alerts
-│   │   ├── rag/                # empty package (Task 8)
+│   │   ├── rag/                # Task 11 extraction, chunking, embeddings, vector store, LLM, services
 │   │   ├── services/           # Task 7 model registry, simulator runner, telemetry repository
 │   │   └── main.py             # FastAPI application factory and lifespan
 │   ├── data/
@@ -348,6 +352,26 @@ Persistence uses SQLAlchemy 2.0 with Alembic migrations. Development runs on SQL
 
 **Tests:** database tests use `DATABASE_URL_TEST` only - they are skipped when it is unset and fail if it equals `DATABASE_URL`, so the development database is never touched. Each test runs in a rolled-back `SAVEPOINT`.
 
+## RAG Maintenance Assistant (Task 11)
+
+Upload PDF, DOCX, or TXT maintenance documents and ask questions answered strictly from retrieved evidence:
+
+```text
+Upload -> validation -> extraction (page/section metadata) -> chunking -> embeddings
+      -> ChromaDB  ...  question -> query embedding -> retrieval -> relevance gate
+      -> Gemini (grounded prompt) -> answer with citations -> persisted conversation
+```
+
+- **Endpoints** (`/api/v1/assistant`): `GET /status`, `POST|GET /documents`, `GET|DELETE /documents/{id}`, `POST /documents/{id}/reindex`, `POST /query`, `POST|GET /conversations`, `GET|DELETE /conversations/{id}`.
+- **Embeddings:** `all-MiniLM-L6-v2` via Sentence Transformers on CPU (ONNX backend), loaded once per process.
+- **Gemini:** backend-only key (`GEMINI_API_KEY`); without it, document retrieval still works and the query endpoint returns an honest `503` instead of a fake answer.
+- **Grounding:** the prompt treats excerpts as untrusted reference data, forbids inventing specifications, intervals, or part numbers, and the assistant replies "I couldn't find sufficient supporting information…" when retrieval finds no relevant evidence (the LLM is not called).
+- **Citations:** document name, page, section, chunk id, and excerpt - only from retrieved chunks.
+- **Security:** generated storage filenames (no path traversal), extension + content validation, size limit, SHA-256 duplicate detection, scanned PDFs rejected (no fake OCR), documents never executed.
+- **Config:** `GEMINI_API_KEY`, `GEMINI_MODEL`, `RAG_CHROMA_DIR`, `RAG_DOCUMENTS_DIR`, `EMBEDDING_MODEL_NAME`, `CHUNK_SIZE`, `CHUNK_OVERLAP`, `MAX_UPLOAD_SIZE_MB`, `RETRIEVAL_TOP_K`, `RETRIEVAL_MIN_SIMILARITY`.
+
+**Known limitations:** live Gemini generation could not be verified on this machine (no API key); the relevance floor is a similarity threshold, not calibrated answer confidence; no OCR for scanned PDFs; ChromaDB and SQLite metadata are kept consistent by marking a document `FAILED` whenever vector indexing is incomplete.
+
 ## Testing
 
 ```powershell
@@ -355,7 +379,15 @@ $env:DATABASE_URL_TEST="sqlite:///./test_mechpulse.db"
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
-**Latest verified result:** `251 passed, 15 warnings` (with `DATABASE_URL_TEST` set; database tests skip otherwise). The warnings are third-party deprecations emitted inside `.venv` (Matplotlib/pyparsing and Starlette's anyio alias); none originates in MechPulse code. API tests are skipped automatically if the local model artifacts are absent.
+**Latest verified result:** `272 passed, 15 warnings` (with `DATABASE_URL_TEST` set; database tests skip otherwise). The warnings are third-party deprecations emitted inside `.venv` (Matplotlib/pyparsing and Starlette's anyio alias); none originates in MechPulse code. API tests are skipped automatically if the local model artifacts are absent.
+
+Frontend:
+
+```powershell
+cd frontend
+npm test          # Vitest + React Testing Library
+npm run build     # TypeScript check + production build
+```
 
 ## Configuration
 
@@ -381,6 +413,15 @@ $env:DATABASE_URL_TEST="sqlite:///./test_mechpulse.db"
 | `DATABASE_POOL_SIZE` / `DATABASE_MAX_OVERFLOW` | Connection pool sizing for server databases | Yes |
 | `DATABASE_POOL_RECYCLE_SECONDS` | Recycle pooled connections after N seconds | Yes |
 | `TELEMETRY_RETENTION_DAYS` | Prune telemetry older than N days (0 = keep) | Retention helper |
+| `RAG_DOCUMENTS_DIR` | Where uploaded documents are stored (outside the repo by default is recommended) | Yes |
+| `RAG_CHROMA_DIR` | ChromaDB persistence directory (git-ignored) | Yes |
+| `EMBEDDING_MODEL_NAME` | Sentence Transformers model (`all-MiniLM-L6-v2`) | Yes |
+| `CHUNK_SIZE` / `CHUNK_OVERLAP` | Text chunking parameters | Yes |
+| `MAX_UPLOAD_SIZE_MB` | Upload limit (default 20) | Yes |
+| `RETRIEVAL_TOP_K` | Chunks returned per query | Yes |
+| `RETRIEVAL_MIN_SIMILARITY` | Cosine similarity floor for relevance | Yes |
+| `GEMINI_API_KEY` | Gemini API key (backend only; empty = answers unavailable) | Yes |
+| `GEMINI_MODEL` | Gemini model name (default `gemini-2.0-flash`) | Yes |
 
 No secret values belong in this repository.
 
