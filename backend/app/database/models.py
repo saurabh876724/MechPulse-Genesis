@@ -457,6 +457,43 @@ class MaintenanceRecommendationRow(TimestampMixin, Base):
     )
 
 
+class GeneratedReportRow(TimestampMixin, Base):
+    """Metadata + reproducible snapshot for one generated PDF report."""
+
+    __tablename__ = "generated_reports"
+
+    report_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    report_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    scope_machine_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    period_start: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    period_end: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    generated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="GENERATING")
+    storage_identifier: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    file_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    snapshot_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    model_versions: Mapped[dict] = mapped_column(JSON, nullable=False)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "report_type IN ('MACHINE', 'FLEET', 'RECOMMENDATIONS', 'ALERTS', 'PREDICTIONS')",
+            name="report_type_values",
+        ),
+        CheckConstraint("status IN ('GENERATING', 'COMPLETED', 'FAILED', 'EXPIRED')", name="report_status_values"),
+        CheckConstraint("period_end >= period_start", name="report_period_order"),
+        CheckConstraint(
+            "status != 'COMPLETED' OR (storage_identifier IS NOT NULL AND file_size_bytes > 0)",
+            name="completed_reports_have_files",
+        ),
+        Index("ix_generated_reports_generated_at", text("generated_at DESC")),
+        Index("ix_generated_reports_type_status", "report_type", "status"),
+    )
+
+
 _SQLITE_TRIGGERS = (
     """
     CREATE TRIGGER IF NOT EXISTS trg_failure_predictions_provenance
@@ -503,6 +540,7 @@ __all__: list[Any] = [
     "AssistantDocument",
     "AssistantMessage",
     "FailurePredictionRow",
+    "GeneratedReportRow",
     "Machine",
     "MaintenanceAlertRow",
     "MaintenanceRecommendationRow",

@@ -234,3 +234,41 @@ export interface RecommendationCounts {
   rejected: number;
   expired_or_superseded: number;
 }
+
+export type ReportType = "MACHINE" | "FLEET" | "RECOMMENDATIONS" | "ALERTS" | "PREDICTIONS";
+
+export interface ReportView {
+  report_id: string;
+  title: string;
+  report_type: string;
+  scope_machine_ids: string[];
+  period_start: string;
+  period_end: string;
+  generated_at: string;
+  status: string;
+  file_size_bytes: number | null;
+  page_count: number | null;
+  snapshot_hash: string;
+  model_versions: Record<string, unknown>;
+  error_message: string | null;
+}
+
+export interface ReportListResponse {
+  items: ReportView[];
+  total: number;
+}
+
+export interface ReportCounts {
+  total: number;
+  completed: number;
+  failed: number;
+  generating: number;
+}
+
+export interface GenerateReportRequest {
+  report_type: ReportType;
+  machine_ids: string[];
+  period_start: string;
+  period_end: string;
+  title?: string;
+}

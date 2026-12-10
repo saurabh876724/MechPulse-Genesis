@@ -45,9 +45,11 @@ An anomaly is not a confirmed mechanical fault, and a CRITICAL severity is a con
 | 9 | React dashboard | Implemented |
 | 10 | Frontend/backend integration | Implemented |
 | 11 | RAG maintenance knowledge assistant | Implemented |
-| 12+ | Recommendation engine, reporting, deployment | **Planned** |
+| 12 | Maintenance recommendation engine | Implemented |
+| 13 | PDF maintenance reporting | Implemented |
+| 14 | Security hardening, Docker, deployment | **Planned** |
 
-The `/api/v1` REST API is implemented with persistent storage behind `TelemetryRepositoryProtocol`, the React dashboard is integrated with it, and the AI Assistant is a real document-grounded RAG pipeline. The maintenance recommendation engine, PDF reporting, and Docker deployment are not implemented yet.
+The `/api/v1` REST API is implemented with persistent storage behind `TelemetryRepositoryProtocol`, the React dashboard is integrated with it, the AI Assistant is a real document-grounded RAG pipeline, and maintenance recommendations plus downloadable PDF reports are generated from persisted data. Security hardening and Docker deployment are not implemented yet.
 
 ## Architecture
 
@@ -372,6 +374,26 @@ Upload -> validation -> extraction (page/section metadata) -> chunking -> embedd
 
 **Known limitations:** live Gemini generation could not be verified on this machine (no API key); the relevance floor is a similarity threshold, not calibrated answer confidence; no OCR for scanned PDFs; ChromaDB and SQLite metadata are kept consistent by marking a document `FAILED` whenever vector indexing is incomplete.
 
+## PDF Maintenance Reports (Task 13)
+
+Generate downloadable PDF reports from persisted SQLite records:
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/reports/generate` | Generate a report (returns 201 with metadata) |
+| GET | `/api/v1/reports` | History with filters (`report_type`, `machine_id`, `status`) |
+| GET | `/api/v1/reports/counts` | Totals by status |
+| GET | `/api/v1/reports/{report_id}` | One report's metadata |
+| GET | `/api/v1/reports/{report_id}/download` | PDF download (`application/pdf`) |
+| DELETE | `/api/v1/reports/{report_id}` | Delete metadata and file |
+
+- **Report types:** `MACHINE`, `FLEET`, `RECOMMENDATIONS`, `ALERTS`, `PREDICTIONS`.
+- **Layout:** cover + executive summary with disclaimer, machine overview, sensor analysis with embedded Matplotlib charts, predictive-maintenance findings (predictions and anomalies in separate sections), recommendations with distinct PENDING/APPROVED/REJECTED states, and a limitations/sources page. Every page carries a footer with the report ID and "Page X of Y".
+- **Snapshot strategy:** the report row stores the exact JSON snapshot the PDF was rendered from (plus its SHA-256), so later database changes never alter an existing report.
+- **Storage:** PDFs live under `REPORTS_DIR` (default `backend/data/reports/`, git-ignored) with UUID filenames only - no user-controlled paths.
+- **Validation:** a report is marked `COMPLETED` only after the PDF signature, size, parseability, and page count are verified; failures are stored as `FAILED` with an error message and no file.
+- **Troubleshooting:** if generation returns 400, check the machine ID and that `period_end >= period_start`; if 503, the reporting service failed to initialise - check the server log for `reporting_init_failed`.
+
 ## Testing
 
 ```powershell
@@ -379,7 +401,7 @@ $env:DATABASE_URL_TEST="sqlite:///./test_mechpulse.db"
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
-**Latest verified result:** `272 passed, 15 warnings` (with `DATABASE_URL_TEST` set; database tests skip otherwise). The warnings are third-party deprecations emitted inside `.venv` (Matplotlib/pyparsing and Starlette's anyio alias); none originates in MechPulse code. API tests are skipped automatically if the local model artifacts are absent.
+**Latest verified result:** `313 passed, 15 warnings` (with `DATABASE_URL_TEST` set; database tests skip otherwise). The warnings are third-party deprecations emitted inside `.venv` (Matplotlib/pyparsing and Starlette's anyio alias); none originates in MechPulse code. API tests are skipped automatically if the local model artifacts are absent.
 
 Frontend:
 
@@ -422,6 +444,8 @@ npm run build     # TypeScript check + production build
 | `RETRIEVAL_MIN_SIMILARITY` | Cosine similarity floor for relevance | Yes |
 | `GEMINI_API_KEY` | Gemini API key (backend only; empty = answers unavailable) | Yes |
 | `GEMINI_MODEL` | Gemini model name (default `gemini-2.0-flash`) | Yes |
+| `REPORTS_DIR` | Directory for generated PDF reports (git-ignored) | Yes |
+| `REPORT_RETENTION_DAYS` | Delete report files older than N days (0 = keep) | Retention helper |
 
 No secret values belong in this repository.
 

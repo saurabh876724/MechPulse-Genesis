@@ -138,6 +138,21 @@ async def lifespan(app: FastAPI):
     except Exception as error:
         app.state.recommendations = None
         logger.error("recommendation_engine_init_failed: %s", error)
+    try:
+        from app.reporting import ReportDataCollector, ReportService
+
+        app.state.reports = ReportService(
+            app.state.database.session_factory,
+            ReportDataCollector(
+                app.state.telemetry,
+                engine.registry.list_machines(),
+                recommendations=app.state.recommendations,
+            ),
+            settings.reports_dir,
+        )
+    except Exception as error:
+        app.state.reports = None
+        logger.error("reporting_init_failed: %s", error)
     app.state.simulator_runner = SimulatorRunner(
         engine,
         app.state.telemetry,

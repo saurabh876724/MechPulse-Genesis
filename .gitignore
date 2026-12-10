@@ -72,6 +72,12 @@ temp/
 *.sqlite
 *.sqlite3
 
+# ---- Generated reports and vector/document stores ----
+backend/data/reports/
+backend/data/chroma/
+backend/data/documents/
+*.pdf
+
 # ---- Private credentials ----
 *.pem
 *.key

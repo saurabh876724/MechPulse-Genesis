@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.0-flash"
     gemini_timeout_seconds: float = 30.0
 
+    reports_dir: Path = BACKEND_DIR / "data" / "reports"
+    report_retention_days: int = 0
+
     @field_validator("chunk_overlap")
     @classmethod
     def overlap_below_chunk_size(cls, value: int, info) -> int:

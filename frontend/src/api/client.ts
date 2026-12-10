@@ -20,6 +20,10 @@ import type {
   RecommendationDetail,
   RecommendationListResponse,
   RecommendationView,
+  ReportCounts,
+  ReportListResponse,
+  ReportView,
+  GenerateReportRequest,
   SimulatorStatus,
 } from "./types";
 
@@ -181,4 +185,18 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ reviewer, decision: "REJECT", comment }),
     }),
+  reports: (params: { reportType?: string; machineId?: string; status?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.reportType) search.set("report_type", params.reportType);
+    if (params.machineId) search.set("machine_id", params.machineId);
+    if (params.status) search.set("status", params.status);
+    const suffix = search.toString() ? `?${search.toString()}` : "";
+    return request<ReportListResponse>(`/reports${suffix}`);
+  },
+  reportCounts: () => request<ReportCounts>("/reports/counts"),
+  report: (id: string) => request<ReportView>(`/reports/${id}`),
+  generateReport: (body: GenerateReportRequest) =>
+    request<ReportView>("/reports/generate", { method: "POST", body: JSON.stringify(body) }),
+  deleteReport: (id: string) => requestNoContent(`/reports/${id}`, { method: "DELETE" }),
+  reportDownloadUrl: (id: string) => `${BASE_URL}/api/v1/reports/${id}/download`,
 };
