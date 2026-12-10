@@ -16,6 +16,10 @@ import type {
   MaintenanceStatus,
   Readiness,
   ReadingRecord,
+  RecommendationCounts,
+  RecommendationDetail,
+  RecommendationListResponse,
+  RecommendationView,
   SimulatorStatus,
 } from "./types";
 
@@ -147,4 +151,34 @@ export const api = {
     }),
   deleteConversation: (id: string) =>
     requestNoContent(`/assistant/conversations/${id}`, { method: "DELETE" }),
+  recommendations: (params: { machineId?: string; status?: string; approvalStatus?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.machineId) search.set("machine_id", params.machineId);
+    if (params.status) search.set("status", params.status);
+    if (params.approvalStatus) search.set("approval_status", params.approvalStatus);
+    const suffix = search.toString() ? `?${search.toString()}` : "";
+    return request<RecommendationListResponse>(`/maintenance/recommendations${suffix}`);
+  },
+  recommendationCounts: () => request<RecommendationCounts>("/maintenance/recommendations/counts"),
+  recommendation: (id: string) => request<RecommendationDetail>(`/maintenance/recommendations/${id}`),
+  generateRecommendation: (machineId: string) =>
+    request<{ recommendation: RecommendationView; created: boolean }>(
+      "/maintenance/recommendations/generate",
+      { method: "POST", body: JSON.stringify({ machine_id: machineId }) },
+    ),
+  markRecommendationUnderReview: (id: string, reviewer: string) =>
+    request<RecommendationView>(`/maintenance/recommendations/${id}/review`, {
+      method: "POST",
+      body: JSON.stringify({ reviewer }),
+    }),
+  approveRecommendation: (id: string, reviewer: string, comment?: string) =>
+    request<RecommendationView>(`/maintenance/recommendations/${id}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ reviewer, decision: "ACCEPT", comment }),
+    }),
+  rejectRecommendation: (id: string, reviewer: string, comment?: string) =>
+    request<RecommendationView>(`/maintenance/recommendations/${id}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ reviewer, decision: "REJECT", comment }),
+    }),
 };

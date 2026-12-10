@@ -16,7 +16,6 @@ import {
   PREDICTION,
   SIMULATOR,
   alert,
-  maintenanceStatus,
   reading,
 } from "./fixtures";
 
@@ -34,6 +33,8 @@ vi.mock("../api/client", () => ({
     alerts: vi.fn(),
     updateAlert: vi.fn(),
     maintenanceOverview: vi.fn(),
+    recommendationCounts: vi.fn(),
+    recommendations: vi.fn(),
   },
 }));
 
@@ -52,6 +53,8 @@ beforeEach(() => {
   mocked.alerts.mockResolvedValue([]);
   mocked.updateAlert.mockResolvedValue(alert("ALERT-000001", "ACKNOWLEDGED"));
   mocked.maintenanceOverview.mockResolvedValue(OVERVIEW);
+  mocked.recommendationCounts.mockResolvedValue({ total: 0, pending_review: 0, approved: 0, rejected: 0, expired_or_superseded: 0 });
+  mocked.recommendations.mockResolvedValue({ items: [], total: 0 });
 });
 
 describe("machine inventory", () => {
@@ -146,13 +149,19 @@ describe("alerts filtering", () => {
 });
 
 describe("human approval state", () => {
-  it("shows recommendations as not issued and approval as pending", async () => {
-    mocked.maintenanceOverview.mockResolvedValue({
-      machines: [maintenanceStatus("MCH-001", { open_alerts: 2, latest_severity: "WARNING", latest_anomaly_detected: true })],
-      total_open_alerts: 2,
+  it("never auto-approves: pending recommendations require explicit reviewer action", async () => {
+    mocked.recommendationCounts.mockResolvedValue({
+      total: 1,
+      pending_review: 1,
+      approved: 0,
+      rejected: 0,
+      expired_or_superseded: 0,
     });
+    mocked.recommendations.mockResolvedValue({ items: [], total: 0 });
     render(<MemoryRouter><MaintenancePage /></MemoryRouter>);
-    expect(await screen.findByText("Recommendation: NOT ISSUED")).toBeInTheDocument();
-    expect(screen.getByText("Human approval: PENDING")).toBeInTheDocument();
+    expect(await screen.findByText("Pending review")).toBeInTheDocument();
+    const pendingCard = screen.getByText("Pending review").closest("div");
+    expect(pendingCard).toHaveTextContent("1");
+    expect(screen.queryByText(/APPROVED by/)).not.toBeInTheDocument();
   });
 });

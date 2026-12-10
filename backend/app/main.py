@@ -118,6 +118,26 @@ async def lifespan(app: FastAPI):
     except Exception as error:
         app.state.rag = None
         logger.error("rag_init_failed: %s", error)
+    try:
+        from app.maintenance.evidence import EvidenceCollector
+        from app.maintenance.explanation import RecommendationExplainer
+        from app.maintenance.recommendation_service import RecommendationService
+
+        explainer = None
+        if app.state.rag is not None:
+            explainer = RecommendationExplainer(app.state.rag.provider)
+        app.state.recommendations = RecommendationService(
+            app.state.database.session_factory,
+            EvidenceCollector(
+                app.state.telemetry,
+                engine.registry.list_machines(),
+                assistant=app.state.rag.assistant if app.state.rag is not None else None,
+            ),
+            explainer=explainer,
+        )
+    except Exception as error:
+        app.state.recommendations = None
+        logger.error("recommendation_engine_init_failed: %s", error)
     app.state.simulator_runner = SimulatorRunner(
         engine,
         app.state.telemetry,

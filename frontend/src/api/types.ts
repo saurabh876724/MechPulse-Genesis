@@ -195,3 +195,42 @@ export interface ConversationDetail {
   conversation: ConversationView;
   messages: AssistantMessageView[];
 }
+
+export interface RecommendationView {
+  recommendation_id: string;
+  machine_id: string;
+  category: string;
+  title: string;
+  description: string;
+  proposed_action: string;
+  priority: string;
+  rule_id: string;
+  rule_version: string;
+  status: string;
+  approval_status: string;
+  reviewer: string | null;
+  review_comment: string | null;
+  reviewed_at: string | null;
+  superseded_by: string | null;
+  explanation_source: string;
+  explanation: string | null;
+  model_versions: Record<string, string | null>;
+  generated_at: string;
+}
+
+export interface RecommendationDetail extends RecommendationView {
+  evidence_snapshot: Record<string, unknown>;
+}
+
+export interface RecommendationListResponse {
+  items: RecommendationView[];
+  total: number;
+}
+
+export interface RecommendationCounts {
+  total: number;
+  pending_review: number;
+  approved: number;
+  rejected: number;
+  expired_or_superseded: number;
+}

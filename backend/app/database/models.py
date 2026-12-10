@@ -390,6 +390,73 @@ class AssistantMessage(TimestampMixin, Base):
     conversation: Mapped[AssistantConversation] = relationship(back_populates="messages")
 
 
+class MaintenanceRecommendationRow(TimestampMixin, Base):
+    """Human-reviewed recommendation snapshot; evidence is immutable after creation."""
+
+    __tablename__ = "maintenance_recommendations"
+
+    recommendation_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    machine_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("machines.machine_id", ondelete="RESTRICT"), nullable=False
+    )
+    category: Mapped[str] = mapped_column(String(40), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    proposed_action: Mapped[str] = mapped_column(Text, nullable=False)
+    priority: Mapped[str] = mapped_column(String(16), nullable=False)
+    rule_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    rule_version: Mapped[str] = mapped_column(String(16), nullable=False)
+    evidence_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    evidence_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    model_versions: Mapped[dict] = mapped_column(JSON, nullable=False)
+    explanation_source: Mapped[str] = mapped_column(String(24), nullable=False, default="DETERMINISTIC")
+    explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PROPOSED")
+    approval_status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING")
+    reviewer: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    review_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    superseded_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    generated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PROPOSED', 'UNDER_REVIEW', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'SUPERSEDED')",
+            name="recommendation_status_values",
+        ),
+        CheckConstraint(
+            "approval_status IN ('PENDING', 'APPROVED', 'REJECTED')",
+            name="recommendation_approval_values",
+        ),
+        CheckConstraint("priority IN ('LOW', 'MEDIUM', 'HIGH')", name="recommendation_priority_values"),
+        CheckConstraint(
+            "explanation_source IN ('DETERMINISTIC', 'GEMINI', 'UNAVAILABLE')",
+            name="recommendation_explanation_source_values",
+        ),
+        CheckConstraint(
+            "(approval_status = 'PENDING' AND status NOT IN ('ACCEPTED', 'REJECTED')) "
+            "OR (approval_status = 'APPROVED' AND status = 'ACCEPTED') "
+            "OR (approval_status = 'REJECTED' AND status = 'REJECTED')",
+            name="recommendation_approval_consistency",
+        ),
+        CheckConstraint(
+            "approval_status = 'PENDING' OR (reviewer IS NOT NULL AND reviewed_at IS NOT NULL)",
+            name="recommendation_review_required_for_decision",
+        ),
+        Index(
+            "ix_maintenance_recommendations_machine_generated",
+            "machine_id",
+            text("generated_at DESC"),
+        ),
+        Index("ix_maintenance_recommendations_status", "status", "approval_status"),
+        Index(
+            "ix_maintenance_recommendations_fingerprint",
+            "machine_id",
+            "evidence_fingerprint",
+        ),
+    )
+
+
 _SQLITE_TRIGGERS = (
     """
     CREATE TRIGGER IF NOT EXISTS trg_failure_predictions_provenance
@@ -438,6 +505,7 @@ __all__: list[Any] = [
     "FailurePredictionRow",
     "Machine",
     "MaintenanceAlertRow",
+    "MaintenanceRecommendationRow",
     "ModelMetadata",
     "SensorReadingRow",
     "SimulatorSession",
