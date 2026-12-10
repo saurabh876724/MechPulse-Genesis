@@ -21,6 +21,11 @@ class BadRequestError(MechPulseError):
     public_message = "The request could not be processed."
 
 
+class UploadTooLargeError(BadRequestError):
+    error_code = "upload_too_large"
+    public_message = "The uploaded file exceeds the configured size limit."
+
+
 class ResourceNotFoundError(MechPulseError):
     status_code = 404
     error_code = "not_found"

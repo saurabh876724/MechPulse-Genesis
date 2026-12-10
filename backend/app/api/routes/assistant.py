@@ -32,14 +32,16 @@ from app.rag.services import RagServices
 
 router = APIRouter(prefix="/assistant", tags=["assistant"], dependencies=[Depends(require_api_key)])
 
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-
 
 def _services(request: Request) -> RagServices:
     services = getattr(request.app.state, "rag", None)
     if services is None:
         raise ServiceUnavailableError("The assistant is not initialised.")
     return services
+
+
+def _max_upload_bytes(request: Request) -> int:
+    return int(request.app.state.settings.max_upload_size_mb) * 1024 * 1024
 
 
 def _document_view(document) -> DocumentView:
@@ -103,7 +105,12 @@ async def upload_document(request: Request, file: UploadFile) -> DocumentView:
     filename = file.filename or ""
     # Only the final name component is ever used; paths from the client are discarded.
     safe_name = PurePath(filename.replace("\\", "/")).name
-    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    limit = _max_upload_bytes(request)
+    content = await file.read(limit + 1)
+    if len(content) > limit:
+        from app.core.errors import UploadTooLargeError
+
+        raise UploadTooLargeError(f"Upload is {len(content)} bytes; limit is {limit}.")
     try:
         document = services.documents.upload(safe_name, content)
         document = services.documents.index_document(document.document_id)

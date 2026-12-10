@@ -31,7 +31,7 @@ def build_rag_services(settings: Settings, session_factory: sessionmaker[Session
     )
     vector_store = VectorStore(settings.rag_chroma_dir, settings.chroma_collection_name)
     provider = GeminiProvider(
-        api_key=settings.gemini_api_key,
+        api_key=settings.gemini_api_key.get_secret_value(),
         model=settings.gemini_model,
         timeout_seconds=settings.gemini_timeout_seconds,
     )

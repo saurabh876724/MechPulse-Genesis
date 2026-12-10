@@ -1,3 +1,56 @@
-# MechPulse AI - Docker Compose (placeholder)
-# Services (backend, frontend, database) will be defined in a later task.
-services: {}
+name: mechpulse
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: mechpulse-backend:local
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: sqlite:////app/backend/data/mechpulse.db
+      RAG_DOCUMENTS_DIR: /app/backend/data/documents
+      RAG_CHROMA_DIR: /app/backend/data/chroma
+      REPORTS_DIR: /app/backend/data/reports
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
+      API_KEY_ENABLED: ${API_KEY_ENABLED:-false}
+      API_KEY: ${API_KEY:-}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:5173}
+      SIMULATOR_SEED: ${SIMULATOR_SEED:-42}
+      SIMULATOR_INTERVAL_SECONDS: ${SIMULATOR_INTERVAL_SECONDS:-1.0}
+    entrypoint: ["/bin/sh", "/app/docker/backend-entrypoint.sh"]
+    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+    volumes:
+      - mechpulse-data:/app/backend/data
+      - ./docker/backend-entrypoint.sh:/app/docker/backend-entrypoint.sh:ro
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    image: mechpulse-frontend:local
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  mechpulse-data:
+    name: mechpulse-data

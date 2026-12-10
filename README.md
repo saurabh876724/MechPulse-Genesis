@@ -47,7 +47,9 @@ An anomaly is not a confirmed mechanical fault, and a CRITICAL severity is a con
 | 11 | RAG maintenance knowledge assistant | Implemented |
 | 12 | Maintenance recommendation engine | Implemented |
 | 13 | PDF maintenance reporting | Implemented |
-| 14 | Security hardening, Docker, deployment | **Planned** |
+| 14 | Security hardening, Docker, deployment | Implemented |
+
+Public cloud hosting and a real authentication system remain future milestones.
 
 The `/api/v1` REST API is implemented with persistent storage behind `TelemetryRepositoryProtocol`, the React dashboard is integrated with it, the AI Assistant is a real document-grounded RAG pipeline, and maintenance recommendations plus downloadable PDF reports are generated from persisted data. Security hardening and Docker deployment are not implemented yet.
 
@@ -180,6 +182,39 @@ python -c "from app.main import app; print(app.title)"
 ```
 
 In VS Code: `Ctrl+Shift+P` -> **Python: Select Interpreter** -> `.venv\Scripts\python.exe`.
+
+## Docker Deployment (Task 14)
+
+Reproducible local deployment with Docker Compose (backend + Nginx-served frontend). Both ports bind to `127.0.0.1` only - there is no authentication system, so this is for local or trusted-network use.
+
+```bash
+# One-time: create your environment file (placeholders only)
+cp .env.example .env        # optionally set GEMINI_API_KEY
+
+docker compose build
+docker compose up -d
+docker compose ps           # wait for backend "healthy"
+```
+
+- Dashboard: `http://localhost:5173` (Nginx serves the SPA and proxies `/api/` to the backend).
+- API docs: `http://localhost:8000/docs` (SQLite, uploaded documents, ChromaDB data, and reports persist in the named volume `mechpulse-data`).
+
+```bash
+docker compose logs -f backend
+docker compose down         # keeps data (never use `down -v` for normal shutdown)
+```
+
+Migrations run automatically on container start (`docker/backend-entrypoint.sh` → `alembic upgrade head`). For existing volumes with old data, the same command applies pending migrations safely.
+
+Deployment topology:
+
+```text
+Browser -> 127.0.0.1:5173 -> [frontend container: Nginx]
+                              |-- static React SPA (deep-link fallback)
+                              `-- /api/ proxy --> [backend container: uvicorn :8000]
+                                                    |-- SQLite, uploads, ChromaDB, PDFs
+                                                    `-- volume: mechpulse-data
+```
 
 ## AI4I 2020 Dataset
 
@@ -457,6 +492,7 @@ No secret values belong in this repository.
 - **Not certified:** Failure probabilities, anomaly scores, severities, and alerts are decision-support outputs, not certified safety assessments or maintenance authorizations.
 - **Local artifacts:** Model binaries, raw data, and simulator output are git-ignored and must be regenerated with the scripts above.
 - **Access control:** The API-key check is optional and disabled by default; it is a shared-secret header, not a user identity system. Multi-user authentication and authorization do not exist yet.
+- **Deployment scope:** The Docker deployment is for local or trusted-network demonstration only - it is not hardened for public internet exposure. Reviewer identifiers in the approval workflow are self-declared, not authenticated identities.
 - **Single-worker only:** The simulator runner and Sentinel alert state live in one process; run `uvicorn --workers 1`. Telemetry now persists in the database across restarts.
 - **SQLite in development:** File databases serialize writers and have no native timezone types; production deployments should switch `DATABASE_URL` to PostgreSQL.
 

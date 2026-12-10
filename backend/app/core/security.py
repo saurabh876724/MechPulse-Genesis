@@ -14,5 +14,6 @@ async def require_api_key(request: Request) -> None:
     if not settings.api_key_enabled:
         return
     provided = request.headers.get("X-API-Key", "")
-    if not settings.api_key or not secrets.compare_digest(provided, settings.api_key):
+    expected = settings.api_key.get_secret_value()
+    if not expected or not secrets.compare_digest(provided, expected):
         raise UnauthorizedError()

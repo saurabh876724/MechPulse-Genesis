@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_MODEL_DIR = BACKEND_DIR / "trained_models"
@@ -36,8 +37,12 @@ class Settings(BaseSettings):
     telemetry_retention_days: int = 0
 
     api_key_enabled: bool = False
-    api_key: str = ""
-    cors_allow_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    api_key: SecretStr = SecretStr("")
+    # NoDecode: accept a comma-separated string from the environment (split below)
+    # instead of requiring JSON.
+    cors_allow_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:5173"]
+    )
 
     rag_documents_dir: Path = BACKEND_DIR / "data" / "documents"
     rag_chroma_dir: Path = BACKEND_DIR / "data" / "chroma"
@@ -49,7 +54,7 @@ class Settings(BaseSettings):
     max_upload_size_mb: int = 20
     retrieval_top_k: int = 4
     retrieval_min_similarity: float = 0.25
-    gemini_api_key: str = ""
+    gemini_api_key: SecretStr = SecretStr("")
     gemini_model: str = "gemini-2.0-flash"
     gemini_timeout_seconds: float = 30.0
 

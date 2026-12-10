@@ -1,0 +1,26 @@
+# Build context exclusions - keeps images small and secrets out of layers.
+.git
+.gitignore
+.venv
+**/.venv
+node_modules
+**/node_modules
+.env
+.env.*
+!.env.example
+**/__pycache__
+**/*.pyc
+.pytest_cache
+frontend/dist
+backend/data
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.pdf
+*_verify*
+*.tsbuildinfo
+reports/
+notebooks/
+documents/
+tests/
