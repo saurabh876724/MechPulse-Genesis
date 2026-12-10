@@ -171,7 +171,7 @@ task13_reports.png (each captured from the genuinely running application).
 
 ## 23. GitHub repository and final commit
 
-Repository: `saurabh876724/MechPulse-Genesis`, branch `main`. Final commit hash and push verification are recorded in the Task 14 completion report.
+Repository: `saurabh876724/MechPulse-Genesis`, branch `main`. Final commit `71e506a` (`build: harden MechPulse and add Docker deployment`), pushed and verified against `origin/main`.
 
 ## 24. Suggested future improvements
 

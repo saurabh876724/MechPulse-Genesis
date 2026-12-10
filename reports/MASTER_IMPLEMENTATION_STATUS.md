@@ -29,7 +29,7 @@ Last updated: 2026-12-08 (after Task 8)
 | 11 | RAG maintenance assistant | Implemented (`0fa8ffc`) |
 | 12 | Maintenance recommendation engine | Implemented (`45d5e59`) |
 | 13 | PDF reporting | Implemented (`7e6ba22`) |
-| 14 | Security, Docker, deployment | **Not started** |
+| 14 | Security hardening, Docker, deployment | Implemented (`71e506a`) |
 
 ## Verified test baseline
 

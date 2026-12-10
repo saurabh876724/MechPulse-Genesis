@@ -1,8 +1,8 @@
 # Task 14 Completion Report - Security Hardening, Docker, Deployment Readiness
 
 Date: 2026-12-10
-Commit: pending
-Push status: pending
+Commit: `71e506a` (build: harden MechPulse and add Docker deployment)
+Push status: pushed to `origin/main` (remote HEAD verified)
 
 ## Security audit summary
 
@@ -111,5 +111,5 @@ Backend readiness reported `database_connected: true` inside the container; simu
 
 ## Git
 
-Commit hash: pending
-Push: pending
+Commit hash: `71e506a`
+Push: pushed to `origin/main` (verified `91e57bb..71e506a`, local HEAD == remote HEAD)
