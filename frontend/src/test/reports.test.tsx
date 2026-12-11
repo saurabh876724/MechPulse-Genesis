@@ -64,7 +64,8 @@ describe("reports dashboard", () => {
   it("shows real counts and history", async () => {
     renderPage();
     expect(await screen.findByText("Machine maintenance report")).toBeInTheDocument();
-    const completed = screen.getByText("Completed").closest("div");
+    const completed = screen.getByText("Completed").closest(".card-surface");
+    expect(completed).toHaveTextContent("Completed");
     expect(completed).toHaveTextContent("1");
   });
 

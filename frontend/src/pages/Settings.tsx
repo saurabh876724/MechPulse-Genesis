@@ -4,10 +4,10 @@ import { Badge, Card, ErrorState, Loading, formatTimestamp } from "../components
 
 function StatusRow({ label, ok, detail }: { label: string; ok: boolean | null; detail?: string }) {
   return (
-    <div className="flex items-center justify-between border-b border-ink-800/60 py-2 text-sm last:border-0">
+    <div className="flex items-center justify-between border-b border-white/[0.04] py-2 text-sm last:border-0">
       <div>
-        <p className="text-mist-100">{label}</p>
-        {detail && <p className="text-[11px] text-mist-500">{detail}</p>}
+        <p className="text-text-primary">{label}</p>
+        {detail && <p className="text-[11px] text-text-muted">{detail}</p>}
       </div>
       <Badge
         label={ok === null ? "UNKNOWN" : ok ? "AVAILABLE" : "UNAVAILABLE"}
@@ -46,29 +46,29 @@ export function SettingsPage() {
       <Card title="Application information">
         <dl className="space-y-2 text-sm">
           <div className="flex justify-between">
-            <dt className="text-mist-500">Application</dt>
-            <dd className="text-mist-100">MechPulse AI</dd>
+            <dt className="text-text-muted">Application</dt>
+            <dd className="text-text-primary">MechPulse AI</dd>
           </div>
           <div className="flex justify-between">
-            <dt className="text-mist-500">Version</dt>
-            <dd className="number-tabular text-mist-100">{health.data?.version ?? "0.1.0"}</dd>
+            <dt className="text-text-muted">Version</dt>
+            <dd className="number-tabular text-text-primary">{health.data?.version ?? "0.1.0"}</dd>
           </div>
           <div className="flex justify-between">
-            <dt className="text-mist-500">API base URL</dt>
-            <dd className="text-mist-300">{api.baseUrl}</dd>
+            <dt className="text-text-muted">API base URL</dt>
+            <dd className="text-text-secondary">{api.baseUrl}</dd>
           </div>
           <div className="flex justify-between">
-            <dt className="text-mist-500">Readiness</dt>
+            <dt className="text-text-muted">Readiness</dt>
             <dd>
               <Badge label={data?.status ?? "UNKNOWN"} tone={data?.status === "ready" ? "READY" : "WARNING"} />
             </dd>
           </div>
           <div className="flex justify-between">
-            <dt className="text-mist-500">Last checked</dt>
-            <dd className="text-mist-300">{formatTimestamp(new Date().toISOString())}</dd>
+            <dt className="text-text-muted">Last checked</dt>
+            <dd className="text-text-secondary">{formatTimestamp(new Date().toISOString())}</dd>
           </div>
         </dl>
-        <p className="mt-4 rounded-md border border-ink-700 bg-ink-850 px-3 py-2 text-[11px] leading-relaxed text-mist-500">
+        <p className="mt-4 rounded-md border border-white/10 bg-surface px-3 py-2 text-[11px] leading-relaxed text-text-muted">
           No API keys or secrets are displayed or stored by this frontend. Configure the backend through its own
           environment file.
         </p>

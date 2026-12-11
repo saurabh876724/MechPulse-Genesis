@@ -4,7 +4,7 @@ import { Cpu, Search } from "lucide-react";
 import { api } from "../api/client";
 import type { MachineInfo } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import { Badge, Card, ErrorState, Loading, formatTimestamp } from "../components/ui";
+import { Badge, ErrorState, Loading, Metric, formatTimestamp } from "../components/ui";
 
 type SortKey = "machine_id" | "equipment_type" | "status";
 
@@ -26,21 +26,21 @@ export function MachinesPage() {
   if (machines.loading && !machines.data) return <Loading label="Loading machine inventory…" />;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-mist-500" />
+          <Search className="pointer-events-none absolute left-3 top-2 h-3.5 w-3.5 text-text-muted" />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Filter by machine ID or equipment type…"
-            className="w-full rounded-lg border border-ink-700 bg-ink-900 py-2 pl-9 pr-3 text-sm text-mist-100 placeholder:text-mist-700 focus:border-accent-500 focus:outline-none"
+            className="w-full rounded-md border border-white/10 bg-surface py-1.5 pl-9 pr-3 text-[12px] text-text-primary placeholder:text-text-faint focus:border-info focus:outline-none"
           />
         </div>
         <select
           value={sortKey}
           onChange={(event) => setSortKey(event.target.value as SortKey)}
-          className="rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-mist-300 focus:border-accent-500 focus:outline-none"
+          className="rounded-md border border-white/10 bg-surface px-2.5 py-1.5 text-[12px] text-text-secondary focus:border-info focus:outline-none"
         >
           <option value="machine_id">Sort: Machine ID</option>
           <option value="equipment_type">Sort: Equipment</option>
@@ -48,7 +48,7 @@ export function MachinesPage() {
         </select>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {filtered.map((machine) => (
           <MachineCard key={machine.machine_id} machine={machine} />
         ))}
@@ -62,41 +62,29 @@ function MachineCard({ machine }: { machine: MachineInfo }) {
   const reading = latest.data?.[0];
 
   return (
-    <Card
-      title={machine.machine_id}
-      subtitle={machine.equipment_type}
-      action={<Badge label={machine.status} tone={machine.status} />}
-    >
-      <dl className="space-y-1.5 text-xs">
-        <div className="flex justify-between">
-          <dt className="text-mist-500">Product class</dt>
-          <dd className="text-mist-300">{machine.product_type}</dd>
+    <section className="card-surface p-4">
+      <header className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Cpu className="h-4 w-4 text-text-muted" />
+          <h2 className="font-mono text-[12px] font-medium text-text-primary">{machine.machine_id}</h2>
         </div>
-        <div className="flex justify-between">
-          <dt className="text-mist-500">Condition</dt>
-          <dd>
-            <Badge label={machine.operating_condition} tone={machine.operating_condition} />
-          </dd>
-        </div>
-        <div className="flex justify-between">
-          <dt className="text-mist-500">Latest reading</dt>
-          <dd className="text-mist-300">{formatTimestamp(reading?.timestamp)}</dd>
-        </div>
+        <Badge label={machine.status} tone={machine.status} />
+      </header>
+      <p className="mt-0.5 text-[11px] text-text-muted">{machine.equipment_type}</p>
+      <dl className="mt-3 space-y-1 border-t border-white/[0.06] pt-2 text-[10px]">
+        <div className="flex justify-between"><dt className="text-text-muted">Product class</dt><dd className="text-text-secondary">{machine.product_type}</dd></div>
+        <div className="flex justify-between"><dt className="text-text-muted">Condition</dt><dd><Badge label={machine.operating_condition} tone={machine.operating_condition} /></dd></div>
+        <div className="flex justify-between"><dt className="text-text-muted">Latest reading</dt><dd className="font-mono tabular-nums text-text-secondary">{formatTimestamp(reading?.timestamp)}</dd></div>
         {reading && (
           <div className="flex justify-between">
-            <dt className="text-mist-500">Torque / vibration</dt>
-            <dd className="number-tabular text-mist-300">
-              {reading.sensors.torque_nm?.toFixed(1)} Nm · {reading.sensors.vibration_mm_s?.toFixed(2)} mm/s
-            </dd>
+            <dt className="text-text-muted">Torque / vibration</dt>
+            <dd className="font-mono tabular-nums text-text-secondary"><Metric value={reading.sensors.torque_nm} unit="Nm" /> · <Metric value={reading.sensors.vibration_mm_s} unit="mm/s" /></dd>
           </div>
         )}
       </dl>
-      <Link
-        to={`/machines/${machine.machine_id}`}
-        className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-accent-400 hover:underline"
-      >
-        <Cpu className="h-3.5 w-3.5" /> View details
+      <Link to={`/machines/${machine.machine_id}`} className="mt-3 inline-flex items-center gap-1 text-[11px] font-medium text-info hover:underline">
+        View details
       </Link>
-    </Card>
+    </section>
   );
 }

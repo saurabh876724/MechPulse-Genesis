@@ -155,6 +155,22 @@ MechPulse/
 └── .venv/                      # existing virtual environment (git-ignored)
 ```
 
+## Quick Start (1 Command)
+
+From the repository root, one command starts everything (backend + migrations + frontend):
+
+```powershell
+.\run.ps1      # PowerShell
+```
+
+or double-click / run:
+
+```bat
+run.bat
+```
+
+The launcher applies pending Alembic migrations (never resets data), waits for the backend health endpoint, then starts Vite. Dashboard: `http://localhost:5173` - API docs: `http://127.0.0.1:8000/docs`. Press **Ctrl+C** to stop both. It starts only the processes it owns and reports (never kills) anything already using the ports; pass `-BackendPort` / `-FrontendPort` to change them.
+
 ## Installation & Environment Setup (Windows 11)
 
 Use the existing project `.venv`; do not create a second environment.

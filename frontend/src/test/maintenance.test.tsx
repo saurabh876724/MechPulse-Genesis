@@ -119,7 +119,8 @@ describe("maintenance recommendation center", () => {
   it("shows real counts from the API", async () => {
     mocked.recommendationCounts.mockResolvedValue({ ...COUNTS, total: 7, approved: 3 });
     renderPage();
-    const totalCard = (await screen.findByText("Total")).closest("div");
+    const totalCard = (await screen.findByText("Total")).closest(".card-surface");
+    expect(totalCard).toHaveTextContent("Total");
     expect(totalCard).toHaveTextContent("7");
   });
 

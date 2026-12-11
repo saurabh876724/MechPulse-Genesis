@@ -73,7 +73,7 @@ describe("simulator controls", () => {
   it("starts the simulator through the real API when stopped", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><MonitoringPage /></MemoryRouter>);
-    await user.click(await screen.findByRole("button", { name: /Start simulator/ }));
+    await user.click(await screen.findByRole("button", { name: /Start Simulator/ }));
     expect(mocked.startSimulator).toHaveBeenCalledTimes(1);
   });
 
@@ -81,7 +81,7 @@ describe("simulator controls", () => {
     mocked.simulatorStatus.mockResolvedValue({ ...SIMULATOR, running: true });
     const user = userEvent.setup();
     render(<MemoryRouter><MonitoringPage /></MemoryRouter>);
-    await user.click(await screen.findByRole("button", { name: /Stop simulator/ }));
+    await user.click(await screen.findByRole("button", { name: /Stop Simulator/ }));
     expect(mocked.stopSimulator).toHaveBeenCalledTimes(1);
   });
 });
@@ -143,7 +143,7 @@ describe("alerts filtering", () => {
     expect(screen.getByText("ALERT-000002")).toBeInTheDocument();
     await user.selectOptions(screen.getByDisplayValue("Severity: ALL"), "WARNING");
     expect(screen.queryByText("ALERT-000002")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Acknowledge/ }));
+    await user.click(screen.getByRole("button", { name: /Ack/ }));
     await waitFor(() => expect(mocked.updateAlert).toHaveBeenCalledWith("ALERT-000001", "ACKNOWLEDGED"));
   });
 });
@@ -160,7 +160,8 @@ describe("human approval state", () => {
     mocked.recommendations.mockResolvedValue({ items: [], total: 0 });
     render(<MemoryRouter><MaintenancePage /></MemoryRouter>);
     expect(await screen.findByText("Pending review")).toBeInTheDocument();
-    const pendingCard = screen.getByText("Pending review").closest("div");
+    const pendingCard = screen.getByText("Pending review").closest(".card-surface");
+    expect(pendingCard).toHaveTextContent("Pending review");
     expect(pendingCard).toHaveTextContent("1");
     expect(screen.queryByText(/APPROVED by/)).not.toBeInTheDocument();
   });

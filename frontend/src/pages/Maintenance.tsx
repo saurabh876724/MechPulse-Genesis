@@ -6,9 +6,9 @@ import { useApi } from "../hooks/useApi";
 import { Badge, Card, EmptyState, ErrorState, KpiCard, Loading, formatTimestamp } from "../components/ui";
 
 const APPROVAL_TONE: Record<string, string> = {
-  PENDING: "WARNING",
-  APPROVED: "NORMAL",
-  REJECTED: "CRITICAL",
+  PENDING: "PENDING",
+  APPROVED: "APPROVED",
+  REJECTED: "REJECTED",
 };
 
 export function MaintenancePage() {
@@ -53,7 +53,7 @@ export function MaintenancePage() {
         <KpiCard label="Pending review" value={counts.data?.pending_review ?? 0} tone="warn" />
         <KpiCard label="Approved" value={counts.data?.approved ?? 0} tone="ok" />
         <KpiCard label="Rejected" value={counts.data?.rejected ?? 0} tone="crit" />
-        <KpiCard label="Expired / superseded" value={counts.data?.expired_or_superseded ?? 0} tone="accent" />
+        <KpiCard label="Expired / superseded" value={counts.data?.expired_or_superseded ?? 0} tone="info" />
       </div>
 
       <GeneratePanel
@@ -121,21 +121,30 @@ export function MaintenancePage() {
                     onClick={() => setSelectedId(item.recommendation_id)}
                     className={`w-full rounded-lg border px-3 py-2 text-left transition-colors ${
                       item.recommendation_id === selectedId
-                        ? "border-accent-500/50 bg-accent-500/10"
-                        : "border-ink-800 hover:border-ink-600"
+                        ? "border-info/50 bg-elevated shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                        : "border-white/[0.07] hover:border-white/15 hover:bg-white/[0.02]"
                     }`}
                   >
                     <div className="flex items-center gap-1.5">
-                      <span className="truncate text-xs font-medium text-mist-100">{item.machine_id}</span>
-                      <span className="truncate text-xs text-mist-500">{item.title}</span>
+                      <span className="truncate font-mono text-[11px] font-medium text-text-primary">{item.machine_id}</span>
+                      <span className="truncate text-[11px] text-text-secondary">{item.title}</span>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1">
                       <Badge label={item.category} />
-                      <Badge label={item.priority} tone={item.priority === "HIGH" ? "CRITICAL" : item.priority === "MEDIUM" ? "WARNING" : "STOPPED"} />
+                      <Badge label={item.priority} tone={item.priority} />
                       <Badge label={item.status} />
                       <Badge label={item.approval_status} tone={APPROVAL_TONE[item.approval_status]} />
                     </div>
-                    <p className="mt-1 text-[10px] text-mist-700">{formatTimestamp(item.generated_at)}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[9px] text-text-faint">
+                      <span className="rounded border border-white/[0.06] px-1">Sensor</span>
+                      <span aria-hidden>→</span>
+                      <span className="rounded border border-white/[0.06] px-1">ML</span>
+                      <span aria-hidden>→</span>
+                      <span className="rounded border border-white/[0.06] px-1">Sentinel</span>
+                      <span aria-hidden>→</span>
+                      <span className="rounded border border-white/[0.06] px-1">RAG</span>
+                      <span className="ml-auto font-mono tabular-nums">{formatTimestamp(item.generated_at)}</span>
+                    </div>
                   </button>
                 </li>
               ))}

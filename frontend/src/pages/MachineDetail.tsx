@@ -1,11 +1,9 @@
 import { Link, useParams } from "react-router-dom";
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowLeft } from "lucide-react";
 import { api } from "../api/client";
 import { useApi } from "../hooks/useApi";
-import { Badge, Card, EmptyState, ErrorState, Loading, formatNumber, formatTimestamp } from "../components/ui";
-
-const CHART_STYLE = { fontSize: 11, fill: "#8194b0" };
+import { Badge, Card, EmptyState, ErrorState, Loading, Metric, formatTimestamp } from "../components/ui";
 
 export function MachineDetailPage() {
   const { machineId = "" } = useParams();
@@ -26,20 +24,17 @@ export function MachineDetailPage() {
     time: new Date(reading.timestamp).toLocaleTimeString(),
     air: reading.sensors.air_temperature_k,
     process: reading.sensors.process_temperature_k,
-    torque: reading.sensors.torque_nm,
     vibration: reading.sensors.vibration_mm_s,
-    pressure: reading.sensors.pressure_bar,
-    wear: reading.sensors.tool_wear_min,
   }));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <Link to="/machines" className="inline-flex items-center gap-1 text-xs text-mist-500 hover:text-mist-300">
-          <ArrowLeft className="h-3.5 w-3.5" /> Machines
+        <Link to="/machines" className="inline-flex items-center gap-1 text-[11px] text-text-muted hover:text-text-secondary">
+          <ArrowLeft className="h-3 w-3" /> Machines
         </Link>
-        <h2 className="text-lg font-semibold text-mist-100">{info.machine_id}</h2>
-        <span className="text-sm text-mist-500">{info.equipment_type}</span>
+        <h2 className="font-mono text-[14px] font-semibold text-text-primary">{info.machine_id}</h2>
+        <span className="text-[12px] text-text-muted">{info.equipment_type}</span>
         <Badge label={info.status} tone={info.status} />
         <Badge label={info.operating_condition} tone={info.operating_condition} />
       </div>
@@ -47,13 +42,13 @@ export function MachineDetailPage() {
       <div className="grid gap-4 lg:grid-cols-3">
         <Card title="Maintenance status" className="lg:col-span-1">
           {maintenance.data ? (
-            <dl className="space-y-2 text-sm">
-              <Row label="Failure probability" value={formatNumber(maintenance.data.predicted_failure_probability, 4)} />
-              <Row label="Decision threshold" value={formatNumber(maintenance.data.failure_threshold, 4)} />
-              <Row label="Anomaly score" value={formatNumber(maintenance.data.latest_anomaly_score, 4)} />
-              <Row label="Severity" value={maintenance.data.latest_severity ?? "NO DATA"} />
-              <Row label="Open alerts" value={String(maintenance.data.open_alerts)} />
-              <p className="pt-1 text-[11px] leading-relaxed text-mist-500">{maintenance.data.note}</p>
+            <dl className="space-y-1.5 text-[11px]">
+              <Row label="Failure probability" value={<Metric value={maintenance.data.predicted_failure_probability} />} />
+              <Row label="Decision threshold" value={<Metric value={maintenance.data.failure_threshold} />} />
+              <Row label="Anomaly score" value={<Metric value={maintenance.data.latest_anomaly_score} />} />
+              <Row label="Severity" value={<Badge label={maintenance.data.latest_severity ?? "No data"} tone={maintenance.data.latest_severity ?? "neutral"} />} />
+              <Row label="Open alerts" value={<Metric value={maintenance.data.open_alerts} />} />
+              <p className="pt-1 text-[10px] leading-relaxed text-text-muted">{maintenance.data.note}</p>
             </dl>
           ) : (
             <Loading />
@@ -66,31 +61,21 @@ export function MachineDetailPage() {
           ) : (
             <div className="h-56">
               <ResponsiveContainer>
-                <LineChart data={series}>
-                  <CartesianGrid stroke="#1c2a44" strokeDasharray="3 3" />
-                  <XAxis
-                    dataKey="index"
-                    tick={CHART_STYLE}
-                    tickLine={false}
-                    axisLine={{ stroke: "#1c2a44" }}
-                    minTickGap={40}
-                    tickFormatter={(value: number) => series[value]?.time ?? ""}
-                  />
-                  <YAxis
-                    tick={CHART_STYLE}
-                    tickLine={false}
-                    axisLine={{ stroke: "#1c2a44" }}
-                    width={48}
-                    domain={["auto", "auto"]}
-                  />
-                  <Tooltip
-                    contentStyle={{ background: "#0f172a", border: "1px solid #1c2a44", fontSize: 12, borderRadius: 8 }}
-                    labelStyle={{ color: "#b7c4d8" }}
-                  />
-                  <Line type="monotone" dataKey="air" name="Air temp (K)" stroke="#38bdf8" dot={{ r: 1.5 }} strokeWidth={1.6} />
-                  <Line type="monotone" dataKey="process" name="Process temp (K)" stroke="#fbbf24" dot={{ r: 1.5 }} strokeWidth={1.6} />
-                  <Line type="monotone" dataKey="vibration" name="Vibration (mm/s)" stroke="#fb7185" dot={{ r: 1.5 }} strokeWidth={1.6} />
-                </LineChart>
+                <AreaChart data={series}>
+                  <defs>
+                    <linearGradient id="detail-air" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#06b6d4" stopOpacity={0.25} />
+                      <stop offset="100%" stopColor="#06b6d4" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
+                  <XAxis dataKey="index" tick={{ fontSize: 10, fill: "#5d6b85" }} tickLine={false} axisLine={{ stroke: "rgba(255,255,255,0.08)" }} minTickGap={40} tickFormatter={(value: number) => series[value]?.time ?? ""} />
+                  <YAxis tick={{ fontSize: 10, fill: "#5d6b85" }} tickLine={false} axisLine={{ stroke: "rgba(255,255,255,0.08)" }} width={48} domain={["auto", "auto"]} />
+                  <Tooltip contentStyle={{ background: "#0d1424", border: "1px solid rgba(255,255,255,0.12)", fontSize: 11, borderRadius: 8 }} labelFormatter={(value) => series[Number(value)]?.time ?? ""} />
+                  <Area type="monotone" dataKey="air" name="Air temp (K)" stroke="#06b6d4" fill="url(#detail-air)" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                  <Area type="monotone" dataKey="process" name="Process temp (K)" stroke="#f59e0b" fill="transparent" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                  <Area type="monotone" dataKey="vibration" name="Vibration (mm/s)" stroke="#f43f5e" fill="transparent" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                </AreaChart>
               </ResponsiveContainer>
             </div>
           )}
@@ -98,63 +83,57 @@ export function MachineDetailPage() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Failure predictions">
-          {(predictions.data ?? []).length === 0 ? (
-            <EmptyState title="No predictions yet" hint="Run a prediction from the Failure Prediction page." />
-          ) : (
-            <ul className="space-y-2 text-xs">
-              {[...(predictions.data ?? [])].reverse().slice(0, 5).map((prediction, index) => (
-                <li key={index} className="flex items-center justify-between rounded-md border border-ink-800 px-3 py-2">
-                  <span className="text-mist-500">{formatTimestamp(prediction.recorded_at_utc)}</span>
-                  <span className="number-tabular text-mist-100">p = {formatNumber(prediction.failure_probability, 4)}</span>
-                  <Badge label={prediction.prediction ? "FAILURE" : "NORMAL"} tone={prediction.prediction ? "CRITICAL" : "NORMAL"} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card title="Anomaly detections">
-          {(anomalies.data ?? []).length === 0 ? (
-            <EmptyState title="No detections yet" hint="Sentinel results appear after the simulator runs." />
-          ) : (
-            <ul className="space-y-2 text-xs">
-              {[...(anomalies.data ?? [])].reverse().slice(0, 5).map((detection, index) => (
-                <li key={index} className="flex items-center justify-between rounded-md border border-ink-800 px-3 py-2">
-                  <span className="text-mist-500">{formatTimestamp(detection.timestamp)}</span>
-                  <span className="number-tabular text-mist-100">score = {formatNumber(detection.anomaly_score, 4)}</span>
-                  <Badge label={detection.severity} tone={detection.severity} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card title="Alert history">
-          {(alerts.data ?? []).length === 0 ? (
-            <EmptyState title="No alerts for this machine" />
-          ) : (
-            <ul className="space-y-2 text-xs">
-              {alerts.data?.slice(0, 5).map((alert) => (
-                <li key={alert.alert_id} className="flex items-center justify-between rounded-md border border-ink-800 px-3 py-2">
-                  <span className="text-mist-500">{formatTimestamp(alert.timestamp)}</span>
-                  <Badge label={alert.severity} tone={alert.severity} />
-                  <Badge label={alert.status} tone={alert.status} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+        <EventList
+          title="Failure predictions"
+          empty="No predictions yet"
+          rows={(predictions.data ?? []).slice(-5).reverse().map((prediction, index) => (
+            <li key={index} className="flex items-center justify-between rounded-md border border-white/[0.06] px-2.5 py-1.5 text-[10px]">
+              <span className="font-mono tabular-nums text-text-muted">{formatTimestamp(prediction.recorded_at_utc)}</span>
+              <Metric value={prediction.failure_probability} />
+              <Badge label={prediction.prediction ? "Failure" : "Normal"} tone={prediction.prediction ? "CRITICAL" : "NORMAL"} />
+            </li>
+          ))}
+        />
+        <EventList
+          title="Anomaly detections"
+          empty="No detections yet"
+          rows={(anomalies.data ?? []).slice(-5).reverse().map((detection, index) => (
+            <li key={index} className="flex items-center justify-between rounded-md border border-white/[0.06] px-2.5 py-1.5 text-[10px]">
+              <span className="font-mono tabular-nums text-text-muted">{formatTimestamp(detection.timestamp)}</span>
+              <Metric value={detection.anomaly_score} />
+              <Badge label={detection.severity} tone={detection.severity} />
+            </li>
+          ))}
+        />
+        <EventList
+          title="Alert history"
+          empty="No alerts for this machine"
+          rows={(alerts.data ?? []).slice(0, 5).map((alert) => (
+            <li key={alert.alert_id} className="flex items-center justify-between rounded-md border border-white/[0.06] px-2.5 py-1.5 text-[10px]">
+              <span className="font-mono tabular-nums text-text-muted">{formatTimestamp(alert.timestamp)}</span>
+              <Badge label={alert.severity} tone={alert.severity} />
+              <Badge label={alert.status} tone={alert.status} />
+            </li>
+          ))}
+        />
       </div>
     </div>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function EventList({ title, empty, rows }: { title: string; empty: string; rows: React.ReactNode[] }) {
   return (
-    <div className="flex justify-between gap-3">
-      <dt className="text-mist-500">{label}</dt>
-      <dd className="number-tabular text-right text-mist-100">{value}</dd>
+    <Card title={title}>
+      {rows.length === 0 ? <p className="text-[11px] text-text-muted">{empty}</p> : <ul className="space-y-1.5">{rows}</ul>}
+    </Card>
+  );
+}
+
+function Row({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <dt className="text-text-muted">{label}</dt>
+      <dd className="text-right text-text-primary">{value}</dd>
     </div>
   );
 }

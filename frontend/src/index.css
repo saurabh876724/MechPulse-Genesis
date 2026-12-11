@@ -4,28 +4,27 @@
   --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
 
-  --color-ink-950: #070b12;
-  --color-ink-900: #0b1220;
-  --color-ink-850: #0f172a;
-  --color-ink-800: #131d31;
-  --color-ink-700: #1c2a44;
-  --color-ink-600: #2a3b5c;
+  /* 3-layer dark surface hierarchy */
+  --color-canvas: #060913;
+  --color-surface: #0d1424;
+  --color-elevated: #152036;
 
-  --color-mist-100: #e6edf7;
-  --color-mist-300: #b7c4d8;
-  --color-mist-500: #8194b0;
-  --color-mist-700: #4d5f7c;
+  /* Hairline borders (white at low alpha) */
+  --color-hairline: rgba(255, 255, 255, 0.07);
+  --color-hairline-strong: rgba(255, 255, 255, 0.12);
 
-  --color-accent-400: #38bdf8;
-  --color-accent-500: #0ea5e9;
-  --color-accent-600: #0284c7;
+  /* Text scale */
+  --color-text-primary: #e8eef8;
+  --color-text-secondary: #9aa8c0;
+  --color-text-muted: #5d6b85;
+  --color-text-faint: #3d4961;
 
-  --color-ok-400: #34d399;
-  --color-ok-500: #10b981;
-  --color-warn-400: #fbbf24;
-  --color-warn-500: #f59e0b;
-  --color-crit-400: #fb7185;
-  --color-crit-500: #f43f5e;
+  /* Semantic status tokens */
+  --color-ok: #10b981;
+  --color-warn: #f59e0b;
+  --color-crit: #f43f5e;
+  --color-info: #06b6d4;
+  --color-telemetry: #3b82f6;
 }
 
 html {
@@ -35,8 +34,8 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
-  background-color: var(--color-ink-950);
-  color: var(--color-mist-100);
+  background-color: var(--color-canvas);
+  color: var(--color-text-primary);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
@@ -46,22 +45,64 @@ body {
 }
 
 ::selection {
-  background: var(--color-accent-600);
+  background: rgba(6, 182, 212, 0.35);
   color: white;
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--color-ink-700);
+  background: #232e45;
   border-radius: 8px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 
+/* All numeric telemetry uses tabular figures so live updates never jitter. */
 .number-tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* Card surfaces */
+@utility card-surface {
+  border-radius: 0.75rem;
+  border: 1px solid var(--color-hairline);
+  background-color: var(--color-surface);
+}
+
+@utility card-elevated {
+  border-radius: 0.75rem;
+  border: 1px solid var(--color-hairline-strong);
+  background-color: var(--color-elevated);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Ambient warning/critical ring - only for non-normal states. */
+@utility ring-warn {
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.4), 0 0 14px rgba(245, 158, 11, 0.12);
+}
+
+@utility ring-crit {
+  box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.4), 0 0 14px rgba(244, 63, 94, 0.12);
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.status-dot-pulse {
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
+
+@keyframes standby-sweep {
+  0% { transform: translateX(-60%); }
+  100% { transform: translateX(160%); }
+}
+
+.standby-sweep {
+  animation: standby-sweep 2.6s linear infinite;
 }

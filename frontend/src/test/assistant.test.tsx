@@ -156,8 +156,8 @@ describe("assistant page", () => {
 
   it("labels an unavailable Gemini service honestly", async () => {
     renderAssistant();
-    expect(await screen.findByText("AI NOT CONFIGURED")).toBeInTheDocument();
-    expect(screen.getByText("NOT CONFIGURED")).toBeInTheDocument();
+    expect(await screen.findByText("AI not configured")).toBeInTheDocument();
+    expect(screen.getAllByText("Not configured").length).toBeGreaterThan(0);
   });
 
   it("shows a loading indicator while waiting for an answer", async () => {

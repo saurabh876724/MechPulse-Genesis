@@ -1,195 +1,149 @@
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Cpu, Gauge, ShieldAlert } from "lucide-react";
+import { AlertTriangle, Cpu, Database, Gauge, ShieldAlert, Wrench } from "lucide-react";
 import { api } from "../api/client";
 import { useApi } from "../hooks/useApi";
-import { Badge, Card, EmptyState, ErrorState, KpiCard, Loading, formatNumber, formatTimestamp } from "../components/ui";
+import { Badge, Card, EmptyState, ErrorState, KpiCard, Loading, Metric, formatTimestamp, toneFor } from "../components/ui";
 
 export function OverviewPage() {
   const machines = useApi(() => api.machines(), [], 10000);
-  const simulator = useApi(() => api.simulatorStatus(), [], 5000);
   const overview = useApi(() => api.maintenanceOverview(), [], 10000);
   const alerts = useApi(() => api.alerts(), [], 10000);
+  const counts = useApi(() => api.recommendationCounts(), [], 15000);
+  const readiness = useApi(() => api.readiness(), [], 10000);
 
   if (machines.error) return <ErrorState message={machines.error} onRetry={machines.reload} />;
   if (machines.loading && !machines.data) return <Loading label="Loading plant overview…" />;
 
   const machineList = machines.data ?? [];
   const statuses = overview.data?.machines ?? [];
-  // Missing data is "no data", never "healthy".
-  const normal = statuses.filter((m) => m.latest_severity === "NORMAL").length;
-  const warning = statuses.filter((m) => m.latest_severity === "WARNING").length;
-  const critical = statuses.filter((m) => m.latest_severity === "CRITICAL").length;
-  const noData = statuses.filter((m) => m.latest_severity === null).length;
   const alertList = alerts.data ?? [];
-  // "Active" means alerts still awaiting action, not the full historical list.
-  const openAlerts = alertList.filter((a) => a.status === "OPEN").length;
-  const predictions = statuses.filter((m) => m.predicted_failure_probability !== null).length;
-  const anomalies = statuses.filter((m) => m.latest_anomaly_score !== null).length;
-  const lastUpdate =
-    alertList.length > 0
-      ? alertList.map((a) => a.timestamp).sort((a, b) => b.localeCompare(a))[0]
-      : null;
-  const noDataYet = statuses.every((m) => m.latest_anomaly_score === null && m.predicted_failure_probability === null);
+  const openAlerts = alertList.filter((alert) => alert.status === "OPEN").length;
+  const evaluated = statuses.filter((machine) => machine.latest_severity !== null);
+  const fleetTone = evaluated.some((machine) => machine.latest_severity === "CRITICAL")
+    ? "crit"
+    : evaluated.some((machine) => machine.latest_severity === "WARNING")
+      ? "warn"
+      : evaluated.length
+        ? "ok"
+        : "info";
+  const lastUpdate = alertList.length ? alertList.map((alert) => alert.timestamp).sort((a, b) => b.localeCompare(a))[0] : null;
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
-        <KpiCard label="Total machines" value={machineList.length} tone="accent" />
-        <KpiCard label="Normal" value={normal} tone="ok" />
-        <KpiCard label="Warning" value={warning} tone="warn" />
-        <KpiCard label="Critical" value={critical} tone="crit" />
-        <KpiCard label="No data" value={noData} tone="neutral" hint="Not yet evaluated" />
-        <KpiCard label="Failure predictions" value={predictions} tone="neutral" />
-        <KpiCard label="Anomaly detections" value={anomalies} tone="neutral" />
-        <KpiCard label="Active alerts" value={openAlerts} tone={openAlerts ? "crit" : "ok"} hint="Open alerts only" />
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <KpiCard
+          label="Fleet Status"
+          value={evaluated.length ? `${evaluated.length}/${machineList.length}` : null}
+          hint={evaluated.length ? "Evaluated machines" : "No evaluations yet"}
+          tone={fleetTone === "info" ? "info" : fleetTone}
+        />
+        <KpiCard label="Active Alerts" value={openAlerts} tone={openAlerts ? "crit" : "ok"} hint="Open alerts only" />
+        <KpiCard
+          label="Pending Maintenance Approvals"
+          value={counts.data?.pending_review ?? 0}
+          tone={(counts.data?.pending_review ?? 0) ? "warn" : "ok"}
+          hint="Awaiting human review"
+        />
+        <KpiCard
+          label="Model / Sentinel Status"
+          value={readiness.data ? (readiness.data.models_loaded ? "Loaded" : "Unavailable") : null}
+          tone={readiness.data?.models_loaded ? "ok" : "crit"}
+          hint={readiness.data?.database_connected ? "Database connected" : "Database unreachable"}
+        />
       </div>
 
-      {noDataYet && (
-        <EmptyState
-          title="No operational data yet"
-          hint="Start the simulator from Live Monitoring (or the top-bar toggle) to generate sensor readings, Sentinel detections and alerts. Counters here read directly from the backend."
-        />
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card
-          title="Machine health"
-          subtitle="Latest Sentinel severity per machine"
-          className="lg:col-span-1"
-          action={
-            <Link to="/machines" className="text-xs text-accent-400 hover:underline">
-              View all
-            </Link>
-          }
-        >
-          <ul className="space-y-2">
-            {statuses.map((machine) => (
-              <li
+      <Card
+        title="Fleet health"
+        subtitle="Click a machine to open its detail page"
+        action={<Link to="/machines" className="text-[11px] text-info hover:underline">View all</Link>}
+      >
+        <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5">
+          {machineList.map((machine) => {
+            const status = statuses.find((entry) => entry.machine_id === machine.machine_id);
+            const tone = status?.latest_severity ? toneFor(status.latest_severity) : "neutral";
+            return (
+              <Link
                 key={machine.machine_id}
-                className="flex items-center justify-between rounded-lg border border-ink-800 px-3 py-2"
+                to={`/machines/${machine.machine_id}`}
+                className={`rounded-lg border px-3 py-2.5 transition-colors hover:border-white/20 hover:bg-white/[0.03] ${
+                  status?.latest_severity === "CRITICAL" ? "ring-crit border-crit/30" : status?.latest_severity === "WARNING" ? "ring-warn border-warn/30" : "border-white/[0.07]"
+                }`}
               >
-                <div className="flex items-center gap-2">
-                  <Cpu className="h-4 w-4 text-mist-500" />
-                  <Link to={`/machines/${machine.machine_id}`} className="text-sm text-mist-100 hover:text-accent-400">
-                    {machine.machine_id}
-                  </Link>
+                <div className="flex items-center justify-between">
+                  <Cpu className="h-3.5 w-3.5 text-text-muted" />
+                  <span className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-text-muted">
+                    <span className={`inline-block h-1.5 w-1.5 rounded-full ${tone === "ok" ? "bg-ok" : tone === "warn" ? "bg-warn" : tone === "crit" ? "bg-crit" : "bg-text-muted"}`} />
+                    {status?.latest_severity ?? "No data"}
+                  </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  {machine.open_alerts > 0 && <Badge label={`${machine.open_alerts} open`} tone="OPEN" />}
-                  <Badge label={machine.latest_severity ?? "NO DATA"} tone={machine.latest_severity ?? "STOPPED"} />
+                <p className="mt-1.5 font-mono text-[11px] text-text-primary">{machine.machine_id}</p>
+                <p className="truncate text-[10px] text-text-muted">{machine.equipment_type}</p>
+                <div className="mt-1 flex justify-between font-mono text-[9px] tabular-nums text-text-faint">
+                  <span>Δ <Metric value={status?.latest_anomaly_score ?? null} className="text-[9px]" /></span>
+                  <span>p <Metric value={status?.predicted_failure_probability ?? null} className="text-[9px]" /></span>
                 </div>
-              </li>
-            ))}
-          </ul>
-        </Card>
+              </Link>
+            );
+          })}
+        </div>
+      </Card>
 
+      <div className="grid gap-4 lg:grid-cols-2">
         <Card
-          title="Recent alerts"
-          subtitle="Latest Sentinel alerts from the backend"
-          className="lg:col-span-1"
-          action={
-            <Link to="/alerts" className="text-xs text-accent-400 hover:underline">
-              All alerts
-            </Link>
-          }
+          title="Recent alerts & anomalies"
+          subtitle="Newest Sentinel events"
+          action={<Link to="/alerts" className="text-[11px] text-info hover:underline">All alerts</Link>}
         >
           {alerts.loading && !alerts.data ? (
             <Loading />
           ) : alertList.length === 0 ? (
-            <EmptyState title="No alerts recorded" hint="Alerts appear when Sentinel flags an anomaly." />
+            <EmptyState title="No alerts recorded" hint="Alerts appear when Sentinel flags an anomaly - start the simulator." />
           ) : (
-            <ul className="space-y-2">
-              {alertList.slice(0, 5).map((alert) => (
-                <li key={alert.alert_id} className="rounded-lg border border-ink-800 px-3 py-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-xs font-medium text-mist-100">
-                      <AlertTriangle className="h-3.5 w-3.5 text-warn-400" />
-                      {alert.machine_id}
-                    </span>
-                    <Badge label={alert.severity} tone={alert.severity} />
-                  </div>
-                  <p className="mt-1 truncate text-[11px] text-mist-500">{formatTimestamp(alert.timestamp)}</p>
+            <ul className="space-y-1.5">
+              {alertList.slice(0, 6).map((alert) => (
+                <li key={alert.alert_id} className="flex items-center gap-2 rounded-md border border-white/[0.06] px-2.5 py-1.5">
+                  <AlertTriangle className="h-3 w-3 shrink-0 text-warn" />
+                  <span className="font-mono text-[10px] text-text-primary">{alert.machine_id}</span>
+                  <Badge label={alert.severity} tone={alert.severity} />
+                  <Badge label={alert.status} tone={alert.status} />
+                  <span className="ml-auto font-mono text-[9px] tabular-nums text-text-faint">{formatTimestamp(alert.timestamp)}</span>
                 </li>
               ))}
             </ul>
           )}
         </Card>
 
-        <Card title="Simulator activity" subtitle="Managed runner status" className="lg:col-span-1">
-          <dl className="space-y-2 text-sm">
-            <div className="flex justify-between">
-              <dt className="text-mist-500">State</dt>
-              <dd>
-                <Badge label={simulator.data?.running ? "RUNNING" : "STOPPED"} />
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-mist-500">Cycles</dt>
-              <dd className="number-tabular text-mist-100">{simulator.data?.cycles ?? 0}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-mist-500">Readings</dt>
-              <dd className="number-tabular text-mist-100">{simulator.data?.readings ?? 0}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-mist-500">Interval</dt>
-              <dd className="number-tabular text-mist-100">{formatNumber(simulator.data?.interval_seconds, 1)} s</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-mist-500">Last update</dt>
-              <dd className="text-[11px] text-mist-300">{formatTimestamp(lastUpdate)}</dd>
-            </div>
-          </dl>
-          <Link
-            to="/monitoring"
-            className="mt-4 inline-flex items-center gap-1 text-xs text-accent-400 hover:underline"
-          >
-            Open live monitoring <ArrowRight className="h-3 w-3" />
-          </Link>
+        <Card title="Latest intelligence per machine" subtitle="Failure probability and anomaly score are never combined">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[480px] text-left">
+              <thead>
+                <tr className="border-b border-white/[0.07] text-[10px] uppercase tracking-[0.12em] text-text-muted">
+                  <th className="py-1.5 pr-3 font-medium">Machine</th>
+                  <th className="py-1.5 pr-3 font-medium"><Gauge className="inline h-3 w-3" /> Failure p</th>
+                  <th className="py-1.5 pr-3 font-medium">Threshold</th>
+                  <th className="py-1.5 pr-3 font-medium"><ShieldAlert className="inline h-3 w-3" /> Anomaly</th>
+                  <th className="py-1.5 font-medium">Severity</th>
+                </tr>
+              </thead>
+              <tbody>
+                {statuses.map((machine) => (
+                  <tr key={machine.machine_id} className="border-b border-white/[0.04] text-[11px]">
+                    <td className="py-1.5 pr-3 font-mono text-text-primary">{machine.machine_id}</td>
+                    <td className="py-1.5 pr-3"><Metric value={machine.predicted_failure_probability} className="text-text-secondary" /></td>
+                    <td className="py-1.5 pr-3"><Metric value={machine.failure_threshold} className="text-text-muted" /></td>
+                    <td className="py-1.5 pr-3"><Metric value={machine.latest_anomaly_score} className="text-text-secondary" /></td>
+                    <td className="py-1.5"><Badge label={machine.latest_severity ?? "No data"} tone={machine.latest_severity ?? "neutral"} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-3 flex items-center gap-3 text-[10px] text-text-faint">
+            <span className="inline-flex items-center gap-1"><Database className="h-3 w-3" /> Last update {formatTimestamp(lastUpdate)}</span>
+            <span className="inline-flex items-center gap-1"><Wrench className="h-3 w-3" /> {counts.data?.total ?? 0} recommendations</span>
+          </div>
         </Card>
       </div>
-
-      <Card
-        title="Latest intelligence per machine"
-        subtitle="Failure probability and anomaly score are separate signals - never interchangeable"
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-ink-800 text-[11px] uppercase tracking-wider text-mist-500">
-                <th className="py-2 pr-4 font-medium">Machine</th>
-                <th className="py-2 pr-4 font-medium">
-                  <span className="inline-flex items-center gap-1"><Gauge className="h-3 w-3" /> Failure probability</span>
-                </th>
-                <th className="py-2 pr-4 font-medium">Threshold</th>
-                <th className="py-2 pr-4 font-medium">
-                  <span className="inline-flex items-center gap-1"><ShieldAlert className="h-3 w-3" /> Anomaly score</span>
-                </th>
-                <th className="py-2 font-medium">Severity</th>
-              </tr>
-            </thead>
-            <tbody>
-              {statuses.map((machine) => (
-                <tr key={machine.machine_id} className="border-b border-ink-800/60">
-                  <td className="py-2 pr-4 text-mist-100">{machine.machine_id}</td>
-                  <td className="number-tabular py-2 pr-4 text-mist-300">
-                    {formatNumber(machine.predicted_failure_probability, 4)}
-                  </td>
-                  <td className="number-tabular py-2 pr-4 text-mist-500">
-                    {formatNumber(machine.failure_threshold, 4)}
-                  </td>
-                  <td className="number-tabular py-2 pr-4 text-mist-300">
-                    {formatNumber(machine.latest_anomaly_score, 4)}
-                  </td>
-                  <td className="py-2">
-                    <Badge label={machine.latest_severity ?? "NO DATA"} tone={machine.latest_severity ?? "STOPPED"} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
     </div>
   );
 }

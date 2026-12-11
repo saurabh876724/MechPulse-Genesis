@@ -11,6 +11,7 @@ vi.mock("../api/client", () => ({
     machines: vi.fn(),
     simulatorStatus: vi.fn(),
     maintenanceOverview: vi.fn(),
+    recommendationCounts: vi.fn(),
     alerts: vi.fn(),
     readings: vi.fn(),
     predictions: vi.fn(),
@@ -37,6 +38,13 @@ beforeEach(() => {
   mocked.machines.mockResolvedValue(MACHINES);
   mocked.simulatorStatus.mockResolvedValue(SIMULATOR);
   mocked.maintenanceOverview.mockResolvedValue(OVERVIEW);
+  mocked.recommendationCounts.mockResolvedValue({
+    total: 0,
+    pending_review: 0,
+    approved: 0,
+    rejected: 0,
+    expired_or_superseded: 0,
+  });
   mocked.alerts.mockResolvedValue([]);
   mocked.readings.mockResolvedValue([]);
   mocked.predictions.mockResolvedValue([]);
@@ -55,7 +63,7 @@ beforeEach(() => {
 describe("routing", () => {
   it("renders the Overview page at /", async () => {
     renderAt("/");
-    expect(await screen.findByText("Total machines")).toBeInTheDocument();
+    expect(await screen.findByText("Fleet Status")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
   });
 
@@ -71,7 +79,7 @@ describe("routing", () => {
 });
 
 describe("overview data rendering", () => {
-  it("shows machine count from the API and never counts missing data as normal", async () => {
+  it("shows only evaluated machines in the fleet status and never treats missing data as healthy", async () => {
     mocked.maintenanceOverview.mockResolvedValue({
       machines: [
         maintenanceStatus("MCH-001", { latest_severity: "NORMAL" }),
@@ -81,23 +89,23 @@ describe("overview data rendering", () => {
       total_open_alerts: 0,
     });
     renderAt("/");
-    expect(await screen.findByText("Total machines")).toBeInTheDocument();
-    const normalCard = screen.getByText("Normal").closest("div");
-    expect(normalCard).toHaveTextContent("1");
-    expect(screen.getByText("No data").closest("div")).toHaveTextContent("1");
-    expect(screen.getByText("Warning").closest("div")).toHaveTextContent("1");
+    expect(await screen.findByText("Fleet Status")).toBeInTheDocument();
+    const fleetCard = screen.getByText("Fleet Status").closest(".card-surface");
+    // 2 of 3 machines have Sentinel evaluations; MCH-002 has none.
+    expect(fleetCard).toHaveTextContent("2/5");
+    expect(screen.getAllByText("No data").length).toBeGreaterThan(0);
   });
 
   it("counts only OPEN alerts as active", async () => {
     mocked.alerts.mockResolvedValue([alert("ALERT-000001", "OPEN"), alert("ALERT-000002", "RESOLVED"), alert("ALERT-000003", "ACKNOWLEDGED")]);
     renderAt("/");
-    const active = (await screen.findByText("Active alerts", { selector: "p" })).closest("div");
+    const active = (await screen.findByText("Active Alerts", { selector: "p" })).closest(".card-surface");
     expect(active).toHaveTextContent("1");
   });
 
-  it("shows an honest empty state when no operational data exists", async () => {
+  it("names the simulator in the alerts empty state instead of inventing data", async () => {
     renderAt("/");
-    expect(await screen.findByText("No operational data yet")).toBeInTheDocument();
+    expect(await screen.findByText("No alerts recorded")).toBeInTheDocument();
   });
 });
 
@@ -111,7 +119,7 @@ describe("loading and error states", () => {
   it("shows an API error state with retry", async () => {
     mocked.machines.mockRejectedValue(new Error("Cannot reach the MechPulse backend."));
     renderAt("/");
-    expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
+    expect(await screen.findByText("Request failed")).toBeInTheDocument();
     expect(screen.getByText("Cannot reach the MechPulse backend.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
